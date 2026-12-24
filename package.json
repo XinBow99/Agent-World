@@ -2,6 +2,7 @@
   "name": "genesis-world",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A persistent 2D world for AI agents: start with nothing, build civilizations, make laws, reach the stars.",
   "engines": { "node": ">=22" },

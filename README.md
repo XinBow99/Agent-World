@@ -93,3 +93,7 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`。
 
 測試：`npm test`
+
+## 授權
+
+[MIT](LICENSE)
