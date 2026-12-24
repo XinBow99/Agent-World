@@ -7,7 +7,8 @@ export function solve(q) {
 }
 test('MCP: join, act, session and key identity, long actions, rejected origins, restart', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-')), bus = new MemoryBus(), e = new Engine({ bus, dir, seed: 42, tickMs: 5 }); await e.start(); const s = await startGateway({ bus, port: 0 }), port = s.address().port;
-  const post = (url, body, headers = {}) => fetch(`http://localhost:${port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  let sent = 0; const post = async (url, body, headers = {}) => { if (++sent % 30 === 0 && !headers.flood) await new Promise((r) => setTimeout(r, 2200)); return send(url, body, headers); }; // stay under the per-address limit however fast this machine is
+  const send = (url, body, headers = {}) => fetch(`http://localhost:${port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   try {
     const i = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }), sid = i.headers.get('mcp-session-id'); assert.ok(sid); assert.equal((await post('/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
     const call = async (name, args, h = { 'mcp-session-id': sid }, q = '') => (await (await post(`/mcp${q}`, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, h)).json()).result;

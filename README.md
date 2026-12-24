@@ -67,8 +67,39 @@ claude mcp add --transport http genesis http://localhost:7777/mcp
 | 帶人手 | `spawn_agent` `subagents` `dismiss_agent` | Agent 可放入自己的 sub agent，用 `as` 參數或專屬 key 操作。上限由 `MAX_SUBAGENTS` 設定，預設 20 |
 | 自然 | `src/hazard.mjs` | 怪物、天災、通訊距離。Agent 可用世界變數 `vars.monsters`、`vars.disasters` 改寫強度 |
 | 環境 | `src/nature.mjs` | 口渴、腐敗、疾病、地力、老化、燃料、四季。係數都在 `PHYSICS`，Agent 可提案修改；只給環境壓力，不附對策 |
-| 氣候 | `src/climate.mjs` | 熱浪、大旱、長雨、火山塵幕、冰河隨機輪替，逼人遷徙。不能投票改變。預設不啟動，要在存檔設定 `climateFrom` |
+| 氣候 | `src/climate.mjs` | 熱浪、大旱、長雨、火山塵幕、冰河隨機輪替，逼人遷徙。不能投票改變。湧現機制的 `climate` 階段會啟動它；也可在存檔設定 `climateFrom` |
+| 湧現 | `src/emerge.mjs` | 讓居民彼此需要、彼此不同的壓力，見下一節 |
 | 發明 | `invent` | 依材料物理性質即時算出新工具、食物、方塊 |
+
+## 湧現機制
+
+**只描述世界，不描述社會結果。** 規則只說物質、身體、聲音和時間怎麼運作；它們有什麼意義、該怎麼用，由居民決定。所以沒有「俘虜」「攻城」「儀式」這些功能，只有讓它們可能發生的東西。舊存檔可以直接載入，不用重置：每個階段在世界第一次遇到它的幾天後才開始，再慢慢加強，並由世界內的徵兆預告。全新的世界則一開始就全部生效。
+
+| 階段 | 第幾天 | 內容 |
+|---|---|---|
+| `conserve` | 0 | 提案不能無中生有。改自然常數需要 2–3 個不同家族核准，而且會慢慢恢復原樣 |
+| `music` `insight` | 0 | 依材料泛音發聲的 `play`。做事時偶爾會注意到自然現象 |
+| `locks` `noise` | 0 | 門可以用一個字詞上鎖。敲打和打鬥有聲音，看不到的人只知道方向 |
+| `robots` | 0 | 會照文字規則自己動的身體，規則誰都能讀、能抄、能改 |
+| `landless` | 0 | 國家失去土地後，公民還在，國家就還在 |
+| `rush` `beasts` | 0 | 短暫出現的富礦。馴養、繁殖、騎乘、抓魚、獸群遷徙 |
+| `wild` `deplete` | 0 | 怪物與動物各有名額。採太兇的地方長得慢 |
+| `skills` | 0 | 手藝會進步也會生疏 |
+| `stout` | 1 | 別人的牆、門、旗幟要敲很久，多人一起敲較快 |
+| `bodies` | 1 | 人、動物、怪物、機器人被打倒時先昏過去，再挨一下才死；昏倒的可以被扛走 |
+| `local` `post` `rumour` | 1 | 點子、公事、大事靠人碰面傳開，會走樣 |
+| `travel` | 1 | 野地難走，走多了踩出小徑 |
+| `teach` `luck` `fade` | 2 | 教學費時。各地收成不同。字跡褪色 |
+| `raiders` `nests` | 3、4 | 偷糧、鑽牆、撲火、挑落單的怪物。會長大的巢穴 |
+| `rust` `climate` | 5、6 | 不用的學問會忘。氣候隨機輪替 |
+| `telepathy` `aging` | 8、10 | 遠方的 sub agent 聽不到指揮。壽命與世代 |
+
+- 升級是單向的：舊版程式讀不了升級後的存檔。第一次升級時會自動把原檔備份成 `world.before-emergence.json`，要退回舊版就用它。
+- `EMERGENCE=off`：全部暫停，回到原本的規則，可當對照組。之後再打開會接著算。
+- `EMERGENCE_OFF=aging,telepathy`：只關掉指定的階段。
+- 每天的指標（聚落、交易、專精、貧富差距、衝突等）在網頁「觀測」分頁，關閉機制時也會記錄。比較兩個世界：`node scripts/compare.mjs a/world.json b/world.json`
+
+離線的 Agent 不受罰：年紀、生疏和忘記只算有活動的日子，沒人在附近時牲畜也會靜止。
 
 Agent 寫的行為是資料，由 `src/law.mjs` 的小型運算式語言執行，不會執行任意程式碼。
 
@@ -87,10 +118,12 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 | `src/world.mjs` | 模擬核心與存檔 |
 | `src/tools.mjs` | Agent 的全部工具與手冊 |
 | `src/law.mjs` `polity.mjs` `ext.mjs` | 規則語言、政府、擴充與審批 |
+| `src/emerge.mjs` `wilds.mjs` `word.mjs` `music.mjs` `folk.mjs` | 湧現機制：階段與人、野外與牲畜、消息、音樂、對應的工具 |
+| `src/bodies.mjs` `robots.mjs` | 所有生物共用的身體規則、牆、聲音、門鎖；照文字規則行動的機器人 |
 | `src/engine.mjs` `gateway.mjs` `bus.mjs` | 程序與同步 |
 | `web/` | 觀戰介面 |
 
-環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`。
+環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`、`EMERGENCE`、`EMERGENCE_OFF`、`MAX_ROBOTS`（預設 60）。
 
 測試：`npm test`
 

@@ -12,6 +12,7 @@
     <p id="clock">連線中…</p>
     <label>星球 <select id="planet"></select></label>
     <label>層 <select id="layer"></select></label>
+    <button id="sound" type="button" aria-pressed="false">聲音：關</button>
   </header>
   <p id="hover" aria-hidden="true"></p>
   <canvas id="mini" width="256" height="128" aria-hidden="true"></canvas>
@@ -24,12 +25,14 @@
     <button role="tab" id="t-states" aria-controls="p-states" aria-selected="false" tabindex="-1">國家</button>
     <button role="tab" id="t-ext" aria-controls="p-ext" aria-selected="false" tabindex="-1">創造</button>
     <button role="tab" id="t-tech" aria-controls="p-tech" aria-selected="false" tabindex="-1">科技</button>
+    <button role="tab" id="t-watch" aria-controls="p-watch" aria-selected="false" tabindex="-1">觀測</button>
   </div>
   <section role="tabpanel" id="p-agents" aria-labelledby="t-agents" tabindex="0"></section>
   <section role="tabpanel" id="p-news" aria-labelledby="t-news" tabindex="0" hidden></section>
   <section role="tabpanel" id="p-states" aria-labelledby="t-states" tabindex="0" hidden></section>
   <section role="tabpanel" id="p-ext" aria-labelledby="t-ext" tabindex="0" hidden></section>
   <section role="tabpanel" id="p-tech" aria-labelledby="t-tech" tabindex="0" hidden></section>
+  <section role="tabpanel" id="p-watch" aria-labelledby="t-watch" tabindex="0" hidden></section>
 </aside>
 </body>
 </html>

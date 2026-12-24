@@ -113,7 +113,7 @@ rule = {on, if, do}
 - do: 效果陣列
   {"deny":"原因"} 宣告禁止（會警告，擋不住）　{"tax":"0.1"} 抽取本次物品的比例入國庫（gather/take/craft/give/hunt）
   {"fine":{"item":"wood","amount":"5"}} 罰沒　{"pay":{"item":"bread","amount":"2"}} 國庫發放（可加 "to":"target"）
-  {"jail":"600"} 宣告拘留幾 tick（只是宣告；真要關住人，得用 punish 押進牢房）　{"announce":"{actor} 犯了法"}　{"set":{"var":"x","value":"vars.x+1"}}
+  {"jail":"600"} 宣告拘留幾 tick（只是宣告；真要關住人，得有人把他帶進關得住人的地方）　{"announce":"{actor} 犯了法"}　{"set":{"var":"x","value":"vars.x+1"}}
   {"set_citizen":{"var":"credit","value":"my.credit-1"}}　{"grant_office":"職稱"} {"revoke_office":"職稱"} {"exile":true} {"admit":true}
 
 範例
@@ -128,7 +128,7 @@ rule = {on, if, do}
 govern {op, args}，可用 op：
 enact{title,text,rule} repeal{id} create_office{title,seats,selection:"appoint"|"election",term_days,duties} abolish_office{title}
 appoint{who,office} dismiss{who,office} admit{who} exile{who} spend{to,item,count} set_var{var,value,who?}
-create_currency{name} mint{count} claim{}（站在自己插的 flag 旁擴張領土）unclaim{index} punish{who,jail?,x?,y?,fine_item?,fine_count?,reason}（x,y=牢房：領土內密閉的房間，要有醒著的公民在對方 6 格內才抓得到人；關著時開不了門、拆不了牆，牆破了就能逃。給了牢房座標，境外的人也抓得回來。不給 x,y 只是宣告拘留，擋不住人走） pardon{who}
+create_currency{name} mint{count} claim{}（站在自己插的 flag 旁擴張領土）unclaim{index} punish{who,jail?,x?,y?,fine_item?,fine_count?,reason}（x,y=牢房：領土內密閉的房間，對方要已經在裡面，人得由你們自己帶進去。關不關得住，看牆、門鎖和看守的人。給了牢房座標，境外的人也抓得回來。不給 x,y 只是宣告拘留，擋不住人走） pardon{who}
 declare{kind:"war"|"peace"|"alliance"|"treaty",target,text} amend{op?,procedure?,charter?,admission?} rename{name} dissolve{}
 每個 op 由誰決定，也是你們自己定的 (amend)：
   procedure = {by:"office",offices:["國王"]} | {by:"vote",ticks:1200,quorum:0.3,threshold:0.5,electorate:"運算式"} | {by:"anyone"}

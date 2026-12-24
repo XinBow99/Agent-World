@@ -5,6 +5,8 @@ import { hash } from './gen.mjs';
 import { PENAL } from './crime.mjs';
 const fail = (m) => { throw new GameError(m); };
 const str = (v, name, max = 200) => { if (typeof v !== 'string' || !v.trim()) fail(`需要 ${name}`); return v.trim().slice(0, max); };
+/** Agents send whatever they like where text is expected; only plain values become text. */
+const txt = (v, max, d = '') => (v === undefined || v === null ? d : ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : fail('這裡要填文字')).slice(0, max);
 const num = (v, name, lo, hi) => { v = Math.floor(Number(v)); if (!(v >= lo && v <= hi)) fail(`${name} 需介於 ${lo}–${hi}`); return v; };
 export const CLAIM_R = 14, WAR_DELAY = 0, MANY = 500, BIG = 1e9; // MANY and BIG only keep the save file finite; they are not policy
 export const OPS = ['enact', 'repeal', 'create_office', 'abolish_office', 'appoint', 'dismiss', 'admit', 'exile', 'spend', 'set_var', 'create_currency', 'mint', 'claim', 'unclaim', 'punish', 'pardon', 'declare', 'amend', 'rename', 'dissolve'];
@@ -82,7 +84,7 @@ export const PolityMixin = {
     }
   },
   setVar(obj, k, v) { if (!VAR.test(k) || k === '__proto__') fail('變數名稱不合法'); if (Object.keys(obj).length >= 100 && !Object.hasOwn(obj, k)) return; obj[k] = typeof v === 'string' ? v.slice(0, 200) : typeof v === 'number' && !Number.isFinite(v) ? 0 : v ?? 0; },
-  jail(p, a, ticks, why, cell = null) { ticks = Math.min(this.classic ? DAY : BIG, Math.floor(ticks)); if (!(ticks > 0) || this.polityAt(a.planet, a.x, a.y) !== p) return; a.jail = { polity: p.id, until: this.tick + ticks, ...(cell && { cell }) }; this.notify(a, `你被 ${p.name} ${cell ? `關進 (${cell.x},${cell.y}) 的牢房` : '拘留'} ${ticks} tick（${why}）${cell ? '。門打不開' : this.classic ? '，期間不能離開其領土' : '。沒有牢房，走不走得掉看你自己和看守的人'}`); this.event('law', `${a.name} 被 ${p.name} 拘留：${why}`, a); },
+  jail(p, a, ticks, why, cell = null) { if (a.robot) return; ticks = Math.min(this.classic ? DAY : BIG, Math.floor(ticks)); if (!(ticks > 0) || this.polityAt(a.planet, a.x, a.y) !== p) return; a.jail = { polity: p.id, until: this.tick + ticks, ...(cell && { cell }) }; this.notify(a, `你被 ${p.name} ${cell ? `關進 (${cell.x},${cell.y}) 的牢房` : '拘留'} ${ticks} tick（${why}）${cell ? '。門打不開' : this.classic ? '，期間不能離開其領土' : '。沒有牢房，走不走得掉看你自己和看守的人'}`); this.event('law', `${a.name} 被 ${p.name} 拘留：${why}`, a); },
   seat(p, title, name) { const o = p.offices[title]; if (!o) return false; if (o.holders.includes(name)) return true; while (o.holders.length >= o.seats) o.holders.shift(); o.holders.push(name); this.event('politics', `${name} 就任 ${p.name}「${title}」`, this.byName(name), true); const a = this.byName(name); if (a) this.notify(a, `你現在是 ${p.name} 的「${title}」：${o.duties || '職責未定'}`); return true; },
   unseat(p, title, name) { const o = p.offices[title]; if (o?.holders.includes(name)) { o.holders = o.holders.filter((h) => h !== name); this.event('politics', `${name} 不再擔任 ${p.name}「${title}」`, this.byName(name)); } },
   enroll(p, a) { a.polity = p.id; p.applicants = p.applicants.filter((n) => n !== a.name); this.event('politics', `${a.name} 成為 ${p.name} 公民`, a); this.notify(a, `你已成為 ${p.name} 公民`); },
@@ -95,7 +97,7 @@ export const PolityMixin = {
     const near = this.classic && this.polityAt(a.planet, a.x, a.y); if (near) fail(`這裡是 ${near.name} 的領土`);
     const id = `p${++this.seq}`, claim = this.newClaim(a, null);
     const p = this.polities[id] = {
-      id, name, color: `hsl(${hash(name) % 360} 70% 55%)`, founder: a.name, founded: this.tick, charter: String(charter ?? '').slice(0, 4000), admission: 'open',
+      id, name, color: `hsl(${hash(name) % 360} 70% 55%)`, founder: a.name, founded: this.tick, charter: txt(charter, 4000), admission: 'open',
       claims: [claim], laws: [], vars: Object.create(null), records: Object.create(null), treasury: Object.create(null), currency: null, applicants: [], proposals: [], elections: [], wars: {}, relations: {}, revolt: null, stats: { tax: 0 },
       offices: Object.assign(Object.create(null), Object.fromEntries(offices.slice(0, 10).map((t) => { t = str(t, 'office', 24); return [t, { title: t, seats: 1, selection: 'appoint', holders: [a.name], duties: '', term_days: 0 }]; }))),
       procedures: { default: procedure ? checkProcedure(procedure) : { by: 'anyone' } }, // no order until someone makes one
@@ -113,7 +115,7 @@ export const PolityMixin = {
       if (q === p ? dx < 8 && dy < 8 : dx <= c.r + d.r && dy <= c.r + d.r) fail(q === p ? '離既有旗幟太近' : `與 ${q.name} 的領土重疊`);
     } return c;
   },
-  addLaw(p, a, { title, text = '', rule }) { if (p.laws.length >= MANY) fail('法律太多，存不下了'); const l = { id: `L${++this.seq}`, title: str(title, 'title', 60), text: String(text).slice(0, 1000), by: a.name, tick: this.tick, ...(rule && { rule: checkRule(rule) }) }; p.laws.push(l); return l; },
+  addLaw(p, a, { title, text = '', rule }) { if (p.laws.length >= MANY) fail('法律太多，存不下了'); const l = { id: `L${++this.seq}`, title: str(title, 'title', 60), text: txt(text, 1000), by: a.name, tick: this.tick, ...(rule && { rule: checkRule(rule) }) }; p.laws.push(l); return l; },
 
   electorate(p, proc) { return this.citizens(p).filter((c) => !proc.electorate || this.safeEval(p, null, proc.electorate, this.lawCtx(p, c, {}))); },
   /** One entry point for every act of government. Who may do it is decided by the polity's own procedures. */
@@ -145,7 +147,7 @@ export const PolityMixin = {
     if (e) { if (!e.candidates.includes(choice)) fail(`候選人: ${e.candidates.join('、') || '尚無，請用 run_for_office'}`); e.votes[a.name] = choice; return `已投給 ${choice}`; }
     fail('沒有這個提案或選舉');
   },
-  openElection(p, title) { if (p.elections.some((e) => e.office === title)) return; const e = { id: `E${++this.seq}`, office: title, candidates: [], votes: Object.create(null), closes: this.tick + DAY / 2 }; p.elections.push(e); this.event('politics', `${p.name} 開始選舉「${title}」(${e.id})`, null, true); for (const c of this.citizens(p)) this.notify(c, `選舉 ${e.id}：「${title}」。run_for_office 參選，vote 投票`); },
+  openElection(p, title) { if (p.elections.some((e) => e.office === title)) return; const e = { id: `E${++this.seq}`, office: title, candidates: [], votes: Object.create(null), closes: this.tick + DAY / 2 }; p.elections.push(e); this.event('politics', `${p.name} 開始選舉「${title}」(${e.id})`, null, true); this.tellAll(p, `選舉 ${e.id}：「${title}」。run_for_office 參選，vote 投票`); },
   closeElection(p, e) {
     p.elections = p.elections.filter((x) => x !== e); const o = p.offices[e.office]; if (!o) return; const live = new Set(this.citizens(p).map((c) => c.name)), tally = new Map(e.candidates.filter((c) => live.has(c)).map((c) => [c, 0]));
     for (const [voter, c] of Object.entries(e.votes)) if (live.has(voter) && tally.has(c)) tally.set(c, tally.get(c) + 1);
@@ -155,9 +157,9 @@ export const PolityMixin = {
   doOp(p, a, op, g, dry = false) {
     const who = () => this.byName(str(g.who, 'who')) ?? fail(`沒有 ${g.who}`), office = (t) => p.offices[str(t, 'office')] ? t : fail(`沒有官職 ${t}`), citizen = () => { const w = who(); if (w.polity !== p.id) fail(`${w.name} 不是公民`); return w; };
     switch (op) {
-      case 'enact': { if (dry) { str(g.title, 'title'); if (g.rule) checkRule(g.rule); return; } const l = this.addLaw(p, a, g); this.event('politics', `${p.name} 頒布法律「${l.title}」`, a, true); return `已頒布 ${l.id}「${l.title}」${l.rule ? '（引擎會自動執行）' : '（宣示性條文）'}`; }
+      case 'enact': { if (dry) { str(g.title, 'title'); txt(g.text, 1000); if (g.rule) checkRule(g.rule); return; } const l = this.addLaw(p, a, g); this.event('politics', `${p.name} 頒布法律「${l.title}」`, a, true); return `已頒布 ${l.id}「${l.title}」${l.rule ? '（引擎會自動執行）' : '（宣示性條文）'}`; }
       case 'repeal': { const l = p.laws.find((x) => x.id === g.id) ?? fail('沒有這條法律'); if (dry) return; p.laws = p.laws.filter((x) => x !== l); this.event('politics', `${p.name} 廢除「${l.title}」`, a); return `已廢除 ${l.title}`; }
-      case 'create_office': { const title = str(g.title, 'title', 24), seats = num(g.seats ?? 1, 'seats', 1, BIG), term = num(g.term_days ?? 3, 'term_days', 0, BIG); if (p.offices[title]) fail('官職已存在'); if (Object.keys(p.offices).length >= MANY) fail('官職太多'); if (dry) return; p.offices[title] = { title, seats, selection: g.selection === 'election' ? 'election' : 'appoint', holders: [], duties: String(g.duties ?? '').slice(0, 300), term_days: term }; this.event('politics', `${p.name} 設立官職「${title}」`, a); if (g.selection === 'election') this.openElection(p, title); return `已設立「${title}」`; }
+      case 'create_office': { const title = str(g.title, 'title', 24), seats = num(g.seats ?? 1, 'seats', 1, BIG), term = num(g.term_days ?? 3, 'term_days', 0, BIG); if (p.offices[title]) fail('官職已存在'); if (Object.keys(p.offices).length >= MANY) fail('官職太多'); const duties = txt(g.duties, 300); if (dry) return; p.offices[title] = { title, seats, selection: g.selection === 'election' ? 'election' : 'appoint', holders: [], duties, term_days: term }; this.event('politics', `${p.name} 設立官職「${title}」`, a); if (g.selection === 'election') this.openElection(p, title); return `已設立「${title}」`; }
       case 'abolish_office': { const t = office(g.title); if (dry) return; delete p.offices[t]; p.elections = p.elections.filter((e) => e.office !== t); this.event('politics', `${p.name} 裁撤「${t}」`, a); return `已裁撤 ${t}`; }
       case 'appoint': { const w = citizen(), t = office(g.office); if (dry) return; this.seat(p, t, w.name); return `${w.name} 已就任 ${t}`; }
       case 'dismiss': { const w = who(), t = office(g.office); if (dry) return; this.unseat(p, t, w.name); return `${w.name} 已免職`; }
@@ -168,12 +170,11 @@ export const PolityMixin = {
       case 'create_currency': { const n = str(g.name, 'name', 20); if (p.currency) fail('已有貨幣'); if (dry) return; p.currency = `coin_${p.id}`; this.addItem({ id: p.currency, zh: n, h: 1, e: 0, n: 0, v: 1 }); this.event('politics', `${p.name} 發行貨幣「${n}」`, a, true); return `貨幣 ${n}（物品 id: ${p.currency}），用 mint 鑄造進國庫`; }
       case 'mint': { if (!p.currency) fail('先 create_currency'); const n = num(g.count, 'count', 1, BIG); if (dry) return; this.invAdd(p.treasury, p.currency, n); this.event('politics', `${p.name} 鑄幣 ${n}`, a); return `國庫增加 ${n}`; }
       case 'claim': { if (this.classic ? p.claims.length >= 2 + this.citizens(p).length * 2 : p.claims.length >= MANY) fail('領土數已達人口能維持的上限'); const c = this.newClaim(a, p); if (dry) return; p.claims.push(c); this.politiesDirty = true; this.event('politics', `${p.name} 擴張領土至 ${this.planet(c.planet).def.zh} (${c.x},${c.y})`, a, true); return '領土已擴張'; }
-      case 'unclaim': { const i = num(g.index, 'index', 0, p.claims.length - 1); if (dry) return; p.claims.splice(i, 1); this.politiesDirty = true; if (!p.claims.length) { this.dissolve(p, '放棄所有領土'); } return '已放棄'; }
-      case 'punish': { const w = who(); const inside = this.polityAt(w.planet, w.x, w.y) === p, cell = g.jail && g.x !== undefined && g.y !== undefined ? this.cellAt(p, w, num(g.x, 'x', 0, 1e6), num(g.y, 'y', 0, 1e6)) : null; if (!inside && (this.classic || !cell)) fail('對方不在領土內。要抓境外的人，得派人到對方身邊，並給牢房座標'); if (dry) return; if (cell) this.lockUp(p, w, cell); const why = String(g.reason ?? '官員裁決').slice(0, 100); if (g.fine_item) { const n = Math.min(num(g.fine_count ?? 1, 'fine_count', 1, BIG), w.inv[g.fine_item] ?? 0); if (n) { this.invAdd(w.inv, g.fine_item, -n); this.invAdd(p.treasury, g.fine_item, n); } this.notify(w, `${p.name} 罰沒 ${g.fine_item} x${n}：${why}`); } if (g.jail) this.jail(p, w, Number(g.jail), why, cell); return '已執行處分'; }
+      case 'unclaim': { const i = num(g.index, 'index', 0, p.claims.length - 1); if (dry) return; p.claims.splice(i, 1); this.politiesDirty = true; if (!p.claims.length) this.landless(p, '放棄所有領土'); return '已放棄'; }
+      case 'punish': { const w = who(); const inside = this.polityAt(w.planet, w.x, w.y) === p, cell = g.jail && g.x !== undefined && g.y !== undefined ? this.cellAt(p, w, num(g.x, 'x', 0, 1e6), num(g.y, 'y', 0, 1e6)) : null; if (!inside && (this.classic || !cell)) fail('對方不在領土內。要抓境外的人，得派人到對方身邊，並給牢房座標'); if (dry) return; if (cell) this.lockUp(p, w, cell); const why = txt(g.reason, 100, '官員裁決'); if (g.fine_item) { const n = Math.min(num(g.fine_count ?? 1, 'fine_count', 1, BIG), w.inv[g.fine_item] ?? 0); if (n) { this.invAdd(w.inv, g.fine_item, -n); this.invAdd(p.treasury, g.fine_item, n); } this.notify(w, `${p.name} 罰沒 ${g.fine_item} x${n}：${why}`); } if (g.jail) this.jail(p, w, Number(g.jail), why, cell); return '已執行處分'; }
       case 'pardon': { const w = who(); if (w.jail?.polity !== p.id) fail('對方未被本國拘留'); if (dry) return; w.jail = null; this.notify(w, `${p.name} 赦免了你`); this.event('politics', `${p.name} 赦免 ${w.name}`, a); return '已赦免'; }
       case 'declare': {
-        const q = this.polityByName(str(g.target, 'target')); if (q === p) fail('不能對自己'); if (!['war', 'peace', 'alliance', 'treaty'].includes(g.kind)) fail('kind: war|peace|alliance|treaty'); if (dry) return;
-        const text = String(g.text ?? '').slice(0, 300);
+        const q = this.polityByName(str(g.target, 'target')); if (q === p) fail('不能對自己'); if (!['war', 'peace', 'alliance', 'treaty'].includes(g.kind)) fail('kind: war|peace|alliance|treaty'); const text = txt(g.text, 300); if (dry) return;
         if (g.kind === 'war') { p.wars[q.id] ??= q.wars[p.id] = this.tick + WAR_DELAY; p.relations[q.id] = q.relations[p.id] = 'war'; }
         else if (g.kind === 'peace') { p.relations[q.id] = 'peace_offered'; if (q.relations[p.id] === 'peace_offered') { delete p.wars[q.id]; delete q.wars[p.id]; p.relations[q.id] = q.relations[p.id] = 'peace'; this.event('politics', `${p.name} 與 ${q.name} 締和`, a, true); } }
         else p.relations[q.id] = `${g.kind}: ${text}`.slice(0, 300);
@@ -181,15 +182,15 @@ export const PolityMixin = {
       }
       case 'amend': {
         const pr = g.procedure && checkProcedure(g.procedure); if (pr && g.op !== 'default' && !OPS.includes(g.op)) fail(`amend.op 需為 default 或: ${OPS.join(', ')}`); if (pr?.offices) pr.offices.forEach(office);
-        if (g.admission !== undefined && !['open', 'approval'].includes(g.admission)) fail('admission: open|approval'); if (!pr && g.charter === undefined && g.admission === undefined) fail('需要 {op,procedure} 或 charter 或 admission'); if (dry) return;
-        if (pr) p.procedures[g.op] = pr; if (g.charter !== undefined) p.charter = String(g.charter).slice(0, 4000); if (g.admission) p.admission = g.admission; this.event('politics', `${p.name} 修憲${pr ? `：${g.op} 改由 ${pr.by === 'office' ? pr.offices.join('、') : pr.by === 'vote' ? '投票' : '任何公民'}決定` : ''}`, a, true); return '憲制已修改';
+        if (g.admission !== undefined && !['open', 'approval'].includes(g.admission)) fail('admission: open|approval'); if (!pr && g.charter === undefined && g.admission === undefined) fail('需要 {op,procedure} 或 charter 或 admission'); const charter = txt(g.charter, 4000); if (dry) return;
+        if (pr) p.procedures[g.op] = pr; if (g.charter !== undefined) p.charter = charter; if (g.admission) p.admission = g.admission; this.event('politics', `${p.name} 修憲${pr ? `：${g.op} 改由 ${pr.by === 'office' ? pr.offices.join('、') : pr.by === 'vote' ? '投票' : '任何公民'}決定` : ''}`, a, true); return '憲制已修改';
       }
       case 'rename': { const n = str(g.name, 'name', 24); if (Object.values(this.polities).some((q) => q.name === n)) fail('國名已被使用'); if (dry) return; this.event('politics', `${p.name} 更名為 ${n}`, a, true); p.name = n; this.politiesDirty = true; return '已更名'; }
       case 'dissolve': if (dry) return; this.dissolve(p, '自行解散'); return '已解散';
     }
   },
   revolt(a, manifesto) {
-    const p = this.polityOf(a) ?? fail('你不是任何國家的公民'); if (!p.revolt || this.tick > p.revolt.until) { p.revolt = { leader: a.name, manifesto: str(manifesto, 'manifesto', 500), until: this.tick + DAY, by: [] }; for (const c of this.citizens(p)) if (c !== a) this.notify(c, `${a.name} 發動革命：「${p.revolt.manifesto}」。用 revolt 響應`); this.event('politics', `${a.name} 在 ${p.name} 發動革命：${p.revolt.manifesto}`, a, true); }
+    const p = this.polityOf(a) ?? fail('你不是任何國家的公民'); if (!p.revolt || this.tick > p.revolt.until) { p.revolt = { leader: a.name, manifesto: str(manifesto, 'manifesto', 500), until: this.tick + DAY, by: [] }; this.tellAll(p, `${a.name} 發動革命：「${p.revolt.manifesto}」。用 revolt 響應`, a, a); this.event('politics', `${a.name} 在 ${p.name} 發動革命：${p.revolt.manifesto}`, a, true); }
     if (!p.revolt.by.includes(a.name)) p.revolt.by.push(a.name);
     const active = this.citizens(p).filter((c) => this.tick - c.lastActive < DAY * 3).length;
     if (p.revolt.by.length * 2 <= active) return `革命支持者 ${p.revolt.by.length}/${active}，需過半`;

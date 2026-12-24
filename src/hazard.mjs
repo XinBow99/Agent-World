@@ -31,10 +31,11 @@ export const HazardMixin = {
   // ---- which creature shows up near an agent. Newcomers meet weaker ones.
   pickMob(a, c, foes) {
     const night = this.isNight(), age = this.ageOf(a), all = Object.entries(this.species), weigh = (l) => { let t = l.reduce((s, [, d]) => s + (d.w ?? 1), 0) * Math.random(); for (const [k, d] of l) if ((t -= d.w ?? 1) <= 0) return k; return null; };
-    const foe = (d) => d.hostile && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
+    const dark = !a.layer && night && this.lit({ ...a, x: c.x, y: c.y }), on = (d) => !d.em || Math.random() < this.em(d.em); // light keeps most things off, not the ones that dig, steal or come for the light itself
+    const foe = (d) => d.hostile && on(d) && (!dark || ['dig', 'thief', 'light'].includes(d.ai)) && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
     const p = (a.layer ? 0.3 : night ? 0.35 + Math.min(0.35, age * 0.06) : 0.06) * this.rate('monsters'), pack = Math.min(5, 1 + Math.floor(age / 1.5)); // packs grow the longer someone has lived here
-    if (foes < pack && Math.random() < p && (a.layer || !night || !this.lit({ ...a, x: c.x, y: c.y }))) { const k = weigh(all.filter(([, d]) => foe(d))); if (k) return k; }
-    return a.layer ? null : weigh(all.filter(([, d]) => !d.hostile && d.biomes?.includes(c.biome)));
+    if (foes < pack && Math.random() < p) { const k = weigh(all.filter(([, d]) => foe(d))); if (k) return k; }
+    const k = a.layer ? null : weigh(all.filter(([, d]) => !d.hostile && on(d) && d.biomes?.includes(c.biome))); return k && Math.random() < this.gameHere(a, k) ? k : null;
   },
   /** A blocked monster works on the obstacle. Returns true while it is busy. */
   gnaw(m, d, c) {
@@ -120,10 +121,10 @@ export const HazardMixin = {
   },
   send(o, text, ticks = 0) { if (ticks > 0) this.mail.push({ t: this.tick + ticks, to: o.name, text }); else this.notify(o, text); },
   /** Official word: instant within reach, otherwise by courier at walking pace. */
-  courier(from, o, text) { const d = this.delay(from, o); this.send(o, d ? `（延遲送達）${text}` : d === 0 ? text : `（信使送來）${text}`, d ?? (from.planet === o.planet ? this.dist(this.planet(o.planet), from.x, from.y, o.x, o.y) * 3 : DAY)); },
+  courier(from, o, text) { const d = this.delay(from, o); if (d === null && this.em('post')) return this.leaveWord(o, text, { by: from.name }); this.send(o, d ? `（延遲送達）${text}` : d === 0 ? text : `（信使送來）${text}`, d ?? (from.planet === o.planet ? this.dist(this.planet(o.planet), from.x, from.y, o.x, o.y) * 3 : DAY)); },
   tickMail() { if (!this.mail.length) return; const due = this.mail.filter((m) => m.t <= this.tick); if (!due.length) return; this.mail = this.mail.filter((m) => m.t > this.tick); for (const m of due) { const o = this.byName(m.to); if (o) this.notify(o, m.text); } },
   /** Everyone close enough to see it remembers it; nobody else hears about it by magic. */
-  witness(e) { if (e.x === undefined) return; const P = this.planet(e.planet); for (const o of Object.values(this.agents)) if (o.name === e.who || (o.planet === e.planet && (o.layer === e.layer || e.type === 'nature') && this.dist(P, o.x, o.y, e.x, e.y) <= (e.type === 'say' ? this.phys('voice') : this.phys('sight')))) { (o.heard ??= []).push({ t: e.t, text: e.text }); if (o.heard.length > 80) o.heard.shift(); } },
+  witness(e) { if (e.x === undefined) return; const P = this.planet(e.planet); for (const o of Object.values(this.agents)) if (o.name === e.who || (o.planet === e.planet && (o.layer === e.layer || e.type === 'nature') && this.dist(P, o.x, o.y, e.x, e.y) <= (e.type === 'say' ? this.phys('voice') : this.phys('sight')))) { (o.heard ??= []).push({ t: e.t, text: e.text, ...(e.big && { big: true }) }); if (o.heard.length > 80) o.heard.shift(); } },
   meetAll() { for (const a of Object.values(this.agents)) if (a.act) for (const o of this.others(a, this.phys('voice'))) { a.met ??= Object.create(null); a.met[o.name] = { t: this.tick, planet: o.planet, x: o.x, y: o.y }; } },
   knowsPolity(a, p) { return a.polity === p.id || p.claims.some((c) => c.planet === a.planet && this.dist(this.planet(a.planet), a.x, a.y, c.x, c.y) <= 60) || this.citizens(p).some((c) => a.met?.[c.name]); },
 };
