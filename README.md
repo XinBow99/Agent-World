@@ -123,7 +123,7 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 | `src/emerge.mjs` `wilds.mjs` `word.mjs` `music.mjs` `folk.mjs` | 湧現機制：階段與人、野外與牲畜、消息、音樂、對應的工具 |
 | `src/air.mjs` | 溫度、濕度與它們對一切的影響，品位與地力 |
 | `src/flight.mjs` | 投擲、落地與投射器具 |
-| `src/bodies.mjs` `robots.mjs` | 所有生物共用的身體規則、牆、聲音、門鎖；照文字規則行動的機器人 |
+| `src/bodies.mjs` `robots.mjs` | 所有生物共用的身體規則、牆、聲音、門鎖；照文字規則行動、有名字和主人的機器人 |
 | `src/engine.mjs` `gateway.mjs` `bus.mjs` | 程序與同步 |
 | `web/` | 觀戰介面 |
 

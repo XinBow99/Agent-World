@@ -120,7 +120,7 @@ export class World {
     const a = this.agents[name] = { name, key, color: /^#[0-9a-f]{6}$/i.test(color ?? '') ? color : `hsl(${Math.round(Object.keys(this.agents).length * 137.5) % 360} 75% 62%)`, bio: String(bio).slice(0, 300), planet: 'earth', layer: 0, ...pos, hp: 100, food: 100, water: 100, sick: null, energy: 100, oxygen: 0, inv: bare(), wear: bare(), techs: [], insight: 0, seen: [], home: null, notes: [], inbox: [], thought: '', polity: null, jail: null, born: this.tick, lastActive: this.tick, deaths: 0, doing: null, xp: bare() };
     this.event('life', `${name} 來到這個世界，兩手空空`, a, true); this.visit(a); return a;
   }
-  checkName(name) { if (typeof name !== 'string' || !/^[\p{L}\p{N}_-]{1,20}$/u.test(name) || name === '__proto__') fail('name 需為 1–20 個文字/數字/_/-'); if (this.agents[name]) fail(`「${name}」已存在。若是你，請用原本的 key 重新連線；否則換個名字`); }
+  checkName(name) { if (typeof name !== 'string' || !/^[\p{L}\p{N}_-]{1,20}$/u.test(name) || name === '__proto__') fail('name 需為 1–20 個文字/數字/_/-'); if (this.robotNamed(name)) fail(`「${name}」是一台機器人的名字，換一個`); if (this.agents[name]) fail(`「${name}」已存在。若是你，請用原本的 key 重新連線；否則換個名字`); }
   spawnPoint() { return (this._spawn ??= this.findSpawn(null, 'origin', true)); }
   findSpawn(near, salt, strict = false) {
     const P = this.planet('earth'), L = P.layers[0], ok = ['grassland', 'forest', 'savanna']; let h = hash(`${this.seed}:${salt}`);
@@ -249,8 +249,9 @@ export class World {
   // ---- creatures
   tickMobs() {
     if (this.tick % MACH === 0) {
-      for (const a of Object.values(this.agents)) {
-        if (!a.act || Math.random() > 0.4) continue; const P = this.planet(a.planet), near = this.mobs.filter((m) => m.planet === a.planet && m.layer === a.layer && !m.owner && !m.raid && !m.moved && this.dist(P, a.x, a.y, m.x, m.y) < 26), bad = near.filter((m) => this.species[m.kind].hostile).length, apart = Math.random() < this.em('wild'); // animals used to take the monsters' places; apart: each has its own five
+      const stir = [...Object.values(this.agents), ...this.robots()].filter((a) => this.astir(a));
+      for (const [n, a] of stir.entries()) {
+        if (Math.random() > 0.4 || (a.robot && stir.some((o, k) => k < n && o.planet === a.planet && o.layer === a.layer && this.dist(this.planet(a.planet), a.x, a.y, o.x, o.y) < 26))) continue; const P = this.planet(a.planet), near = this.mobs.filter((m) => m.planet === a.planet && m.layer === a.layer && !m.owner && !m.raid && !m.moved && this.dist(P, a.x, a.y, m.x, m.y) < 26), bad = near.filter((m) => this.species[m.kind].hostile).length, apart = Math.random() < this.em('wild'); // animals used to take the monsters' places; apart: each has its own five
         const full = (foe) => (foe ? bad : near.length - bad) >= 5; if ((apart ? full(true) && full(false) : near.length >= 5) || this.mobs.length > 600) continue;
         const ang = Math.random() * 6.28, d = 9 + Math.random() * 9, c = this.at(a.planet, a.layer, Math.round(a.x + Math.cos(ang) * d), Math.round(a.y + Math.sin(ang) * d)); if (!c || c.g.solid || c.g.water || c.b.solid || c.g.built) continue;
         const foes = bad; let kind = null;
@@ -258,12 +259,12 @@ export class World {
         else kind = this.pickMob(a, c, foes);
         if (kind && apart && full(!!this.species[kind].hostile)) kind = null; if (kind) this.mobs.push({ id: ++this.seq, kind, planet: a.planet, layer: a.layer, x: c.x, y: c.y, hp: this.species[kind].hp }); if (kind === 'behemoth') this.event('nature', `🐾 遠古巨獸在 (${c.x},${c.y}) 現身`, { planet: a.planet, layer: a.layer, x: c.x, y: c.y }, true);
       }
-      const act = Object.values(this.agents).filter((a) => a.act); this.mobs = this.mobs.filter((m) => m.hp > 0 && (m.owner || this.lingers(m) || act.some((a) => a.planet === m.planet && a.layer === m.layer && this.dist(this.planet(a.planet), a.x, a.y, m.x, m.y) < 40) && !(this.species[m.kind].night && !this.isNight() && Math.random() < 0.2)));
+      this.mobs = this.mobs.filter((m) => m.hp > 0 && (m.owner || this.lingers(m) || stir.some((a) => a.planet === m.planet && a.layer === m.layer && this.dist(this.planet(a.planet), a.x, a.y, m.x, m.y) < 40) && !(this.species[m.kind].night && !this.isNight() && Math.random() < 0.2)));
     }
-    if (this.tick % 2) return;
+    if (this.tick % 2) return; const seen = (a) => a.hp > 0 && (this.astir(a) || (a.down && !a.far)), prey = [...Object.values(this.agents), ...this.robots()].filter(seen);
     for (const m of this.mobs) {
       const d = this.species[m.kind], P = this.planet(m.planet); let dx = 0, dy = 0; if (m.hp <= 0 || m.down) continue; if (m.owner) { this.tendBeast(m, d, P); continue; }
-      const foe = (d.hostile || m.angry) && !(m.sated > this.tick) ? Object.values(this.agents).filter((a) => (a.act || (a.down && !a.far)) && a.planet === m.planet && a.layer === m.layer && this.dist(P, a.x, a.y, m.x, m.y) <= (m.angry ? 20 : 9)).sort((p, q) => this.dist(P, p.x, p.y, m.x, m.y) - this.dist(P, q.x, q.y, m.x, m.y))[0] : null; if ((d.ai || (d.hostile && !foe)) && !(m.sated > this.tick) && this.cunning(m, d, P, foe)) continue;
+      const foe = (d.hostile || m.angry) && !(m.sated > this.tick) ? prey.filter((a) => seen(a) && a.planet === m.planet && a.layer === m.layer && this.dist(P, a.x, a.y, m.x, m.y) <= (m.angry ? 20 : 9)).sort((p, q) => this.dist(P, p.x, p.y, m.x, m.y) - this.dist(P, q.x, q.y, m.x, m.y))[0] : null; if ((d.ai || (d.hostile && !foe)) && !(m.sated > this.tick) && this.cunning(m, d, P, foe)) continue;
       if (foe) { const dd = this.dist(P, foe.x, foe.y, m.x, m.y); if (this.hurls(m, d, foe)) continue; if (dd <= 1) { if (this.tick % 8 === 0) { this.hurt(foe, d.dmg ?? 2, d.zh, m); if (foe.hp > 0 && foe.act && foe.doing !== 'hunt' && foe.doing !== 'attack') this.strike(foe, m); } continue; } let ex = foe.x - m.x; if (Math.abs(ex) > P.w / 2) ex = -ex; if (Math.abs(ex) > Math.abs(foe.y - m.y)) dx = Math.sign(ex); else dy = Math.sign(foe.y - m.y); }
       else if (Math.random() < 0.12) [dx, dy] = N4[Math.floor(Math.random() * 4)]; else continue;
       const c = this.at(m.planet, m.layer, m.x + dx, m.y + dy); if (foe && c && this.gnaw(m, d, c)) continue; if (this.open(c, d)) { m.x = c.x; m.y = c.y; }
@@ -327,7 +328,8 @@ export class World {
   viewClimate() { const c = this.climate(); if (!c) return null; const H = this.planet('earth').h, r = c.reach, m = c.mid ?? H / 2; return { kind: c.kind, zh: CLIMATE_ZH[c.kind], reach: Math.round(r), bands: (c.kind === 'ice' ? [[0, r], [H - r, H]] : c.kind === 'veil' ? [[0, H]] : [[m - r, m + r]]).map(([a, b]) => [Math.max(0, Math.round(a)), Math.min(H, Math.round(b))]) }; }
   viewHazards() { return this.hazards.map((h) => ({ kind: h.kind, zh: DISASTERS[h.kind].zh, color: DISASTERS[h.kind].color, p: h.planet, x: h.x, y: h.y, r: h.r, on: this.tick >= h.start, fire: h.fire?.map(([i]) => i) })); }
   changedAgents() { this.sent ??= new Map(); return this.viewAgents().filter((a) => { const j = JSON.stringify(a); return this.sent.get(a.name) !== j && this.sent.set(a.name, j); }); }
-  takeFrame() { const f = { t: this.tick, agents: this.changedAgents(), mobs: [...this.mobs.map((m) => [m.id, m.kind, m.planet, m.layer, m.x, m.y, m.owner ? 1 : 0]), ...this.robots().map((r) => [r.name, 'robot', r.planet, r.layer, r.x, r.y, 1])], hazards: this.viewHazards(), climate: this.viewClimate(), ...this.frame }; this.frame = { tiles: [], events: [], reg: [] }; if (this.politiesDirty || this.tick % 40 === 0) { f.polities = this.viewPolities(); f.era = this.era(); f.ext = this.viewExt(); f.watch = { day: this.nature.stats?.at(-1) ?? null, emergence: this.viewEmergence() }; f.planets = [...this.planets.values()].map((p) => ({ id: p.def.id, zh: p.def.zh })); this.politiesDirty = false; } return f; }
+  viewRobot(r) { const o = this.ownerOf(r); return { by: o?.name ?? null, color: o?.color ?? '#9aa5a8', hp: Math.round((r.hp / r.max) * 100), state: r.down ? '昏倒' : r.halt ?? (r.lines.length ? null : '還沒有規則'), doing: r.act ? r.doing : null }; }
+  takeFrame() { const f = { t: this.tick, agents: this.changedAgents(), mobs: [...this.mobs.map((m) => [m.id, m.kind, m.planet, m.layer, m.x, m.y, m.owner ? 1 : 0]), ...this.robots().map((r) => [r.name, 'robot', r.planet, r.layer, r.x, r.y, 1, this.viewRobot(r)])], hazards: this.viewHazards(), climate: this.viewClimate(), ...this.frame }; this.frame = { tiles: [], events: [], reg: [] }; if (this.politiesDirty || this.tick % 40 === 0) { f.polities = this.viewPolities(); f.era = this.era(); f.ext = this.viewExt(); f.watch = { day: this.nature.stats?.at(-1) ?? null, emergence: this.viewEmergence() }; f.planets = [...this.planets.values()].map((p) => ({ id: p.def.id, zh: p.def.zh })); this.politiesDirty = false; } return f; }
 
   // ---- persistence: seed + the diff
   serialize() {

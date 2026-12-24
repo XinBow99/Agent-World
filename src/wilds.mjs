@@ -91,7 +91,7 @@ export const WildsMixin = {
       const c = this.at(m.planet, m.layer, x, y), meta = this.metaAt(m.planet, m.layer, c.i); m.goal = undefined; if (c.b.fire && meta) meta.until = this.tick; else if (c.b.light && c.b.hard <= 4 && !c.b.natural) this.smash(m.planet, m.layer, c, d.zh); return true;
     }
     if (d.ai === 'stalk' && foe && m.hp < d.hp * 0.45) { this.toward(m, d, foe.x, foe.y, true); return true; } // it wants an easy meal, not a fight
-    if (d.ai === 'stalk' && foe) { const alone = !this.others(foe, 6).some((o) => o.act) && !this.guardsNear(foe, 6), dd = this.dist(P, foe.x, foe.y, m.x, m.y); if (alone) return false; if (dd < 8) this.toward(m, d, foe.x, foe.y, true); if (this.tick - (foe.stalked ?? -999) > 600) { foe.stalked = this.tick; this.notify(foe, '有東西在遠處跟著你們，沒有靠近'); } return true; }
+    if (d.ai === 'stalk' && foe) { const alone = ![...this.others(foe, 6), ...this.robotsNear(foe, 6)].some((o) => this.astir(o)) && !this.guardsNear(foe, 6), dd = this.dist(P, foe.x, foe.y, m.x, m.y); if (alone) return false; if (dd < 8) this.toward(m, d, foe.x, foe.y, true); if (this.tick - (foe.stalked ?? -999) > 600) { foe.stalked = this.tick; this.notify(foe, '有東西在遠處跟著你們，沒有靠近'); } return true; }
     if (!foe && d.hostile && this.em('beasts')) { const prey = this.mobs.find((q) => q.owner && q.hp > 0 && q !== m && q.planet === m.planet && q.layer === m.layer && this.dist(P, q.x, q.y, m.x, m.y) <= 8); if (!prey) return false; if (this.dist(P, prey.x, prey.y, m.x, m.y) > 1) return this.toward(m, d, prey.x, prey.y); if (this.tick % 8 === 0) { prey.hp -= d.dmg ?? 2; if (prey.hp <= 0 && !prey.down && this.em('bodies')) this.faint(prey, m); else if (prey.hp <= 0) this.beastGone(prey, `被${d.zh}咬死了`); } return true; }
     return false;
   },

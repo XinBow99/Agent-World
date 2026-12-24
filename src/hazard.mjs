@@ -21,7 +21,7 @@ export const DISASTERS = {
 
 export const HazardMixin = {
   rate(k) { const v = this.nature.vars[k] ?? this.physics[k]; return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : 1; },
-  ageOf(a) { return (this.tick - a.born) / DAY; },
+  ageOf(a) { return (this.tick - (a.born ?? this.ownerOf(a)?.born ?? this.tick)) / DAY; },
   indoors(a) { return a.layer > 0 || !!this.room(a.planet, a.layer, a.x, a.y); },
   smash(p, l, c, why) {
     const o = this.byName(this.metaAt(p, l, c.i)?.owner ?? ''); this.set(p, l, c.i, { b: 'air' });

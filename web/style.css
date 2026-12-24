@@ -24,6 +24,7 @@ aside { display: flex; flex-direction: column; min-height: 0; background: var(--
 .agent { display: grid; grid-template-columns: 12px 1fr auto; gap: 1px 10px; width: 100%; padding: 9px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .agent:hover, .agent[aria-pressed=true] { background: var(--lift); }
 .agent i { width: 12px; height: 12px; margin-top: 6px; border-radius: 50%; }
+.agent i.bot { border-radius: 2px; outline: 2px solid #7d8b91; outline-offset: -1px; } h3.bots { margin: 18px 8px 4px; }
 .agent b { font-weight: 700; } .agent small, .dim { color: var(--dim); font-size: 13px; }
 .agent .thought { grid-column: 2 / -1; font-size: 13px; }
 .bars { display: flex; gap: 3px; margin-top: 8px; } .bars span { width: 26px; height: 6px; background: var(--line); } .bars span::before { content: ""; display: block; height: 100%; width: var(--v); background: var(--c); }
