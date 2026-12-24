@@ -8,7 +8,7 @@ import { breakable } from './hazard.mjs';
 const fail = (m) => { throw new GameError(m); };
 export const BEAT = 300, SOIL = 70, POOR = 15, CELL = 12, SEASONS = ['春', '夏', '秋', '冬'];
 const FROZEN = new Set(['ice_cap', 'snow_mountain', 'tundra']), WARM = new Set(['desert', 'savanna', 'jungle', 'ocean']), FUEL = { planks: 150, stick: 60 };
-const NO_WEAR = new Set(['sign', 'flag', 'grave', 'shaft', 'crop', 'sapling']), ILL = { gut: '腸胃病', fever: '熱病' };
+const NO_WEAR = new Set(['sign', 'flag', 'grave', 'loose-pile', 'shaft', 'crop', 'sapling']), ILL = { gut: '腸胃病', fever: '熱病' };
 const some = (x) => Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); // 2.3 → 2, sometimes 3
 
 export const NatureMixin = {
@@ -47,9 +47,9 @@ export const NatureMixin = {
   },
 
   // ---- soil
-  soilAt(p, l, i) { return this.soil.get(this.key(p, l, i)) ?? SOIL; },
+  soilAt(p, l, i) { return this.soil.get(this.key(p, l, i)) ?? this.virgin(p, l, i); },
   setSoil(p, l, i, v) { this.soil.set(this.key(p, l, i), Math.max(0, Math.min(100, v))); },
-  growTicks(c, a, base) { const v = this.phys('soil_wear') > 0 ? this.soilAt(a.planet, a.layer, c.i) : SOIL; return Math.round(base * (v < 40 ? 1.5 : 1) * (this.season() === 3 && !WARM.has(c.biome) ? 2.5 : 1)); },
+  growTicks(c, a, base, hardy = 0) { const v = this.phys('soil_wear') > 0 ? this.soilAt(a.planet, a.layer, c.i) : SOIL; return Math.round(base * (v < 40 ? 1.5 : 1) * this.mix(() => (this.season() === 3 && !WARM.has(c.biome) ? 2.5 : 1), () => this.growthAt(a.planet, a.layer, c.x, c.y, hardy))); },
   /** A ripe harvest scales with fertility, then takes from it (or gives back, for crops that feed the land). */
   reap(a, c, meta, got) {
     const w = this.phys('soil_wear'), d = this.items[meta.crop]; if (!w || !(meta.ripeAt <= this.tick)) return; const v = this.soilAt(a.planet, a.layer, c.i), main = d?.grow ?? 'wheat';
@@ -65,7 +65,7 @@ export const NatureMixin = {
     a.sick = { kind, left: 1800 }; this.notify(a, `你得了${ILL[kind]}（${why}）`); this.event('life', `${a.name} 得了${ILL[kind]}`, a); return true;
   },
   heal(a) { (a.immune ??= {})[a.sick.kind] = this.tick + DAY * 12; this.notify(a, `你的${ILL[a.sick.kind]}好了`); a.sick = null; },
-  waterRisk(a, c) { const f = this.filth.get(this.cell(a.planet, a.layer, c.x, c.y)) ?? 0, bad = this.hazards.some((h) => (h.kind === 'flood' || h.kind === 'drought') && this.tick >= h.start && h.planet === a.planet && this.dist(this.planet(a.planet), c.x, c.y, h.x, h.y) <= h.r); return Math.min(0.6, (0.04 + f * 0.004) * (bad ? 2 : 1) * this.phys('sickness')); },
+  waterRisk(a, c) { const f = this.filth.get(this.cell(a.planet, a.layer, c.x, c.y)) ?? 0, bad = this.hazards.some((h) => (h.kind === 'flood' || h.kind === 'drought') && this.tick >= h.start && h.planet === a.planet && this.dist(this.planet(a.planet), c.x, c.y, h.x, h.y) <= h.r); return Math.min(0.6, (0.04 + f * 0.004) * (bad ? 2 : 1) * this.mix(() => 1, () => this.mug(a.planet, a.layer, c.x, c.y)) * this.phys('sickness')); },
   /** Effects of what was swallowed: water, risk of illness, cure. */
   ingest(a, d) {
     if (this.classic) return; a.water = Math.min(100, (a.water ?? 100) + (d.drink ?? 0));
@@ -73,23 +73,23 @@ export const NatureMixin = {
   },
   /** Runs inside metabolize, every acting tick. Returns false when the body is too poorly to mend. */
   body(a, c, rest) {
-    const s = a.sick; a.water = Math.max(0, (a.water ?? 100) - ((rest ? 0.4 : 1) * (s?.kind === 'gut' ? 2 : 1) * (this.season() === 1 ? 1.3 : 1) * ({ heat: 2.5, drought: 1.6 }[this.harsh(a.planet, a.layer, a.y)] ?? 1) * this.phys('thirst')) / 60);
+    const s = a.sick; a.water = Math.max(0, (a.water ?? 100) - ((rest ? 0.4 : 1) * (s?.kind === 'gut' ? 2 : 1) * this.mix(() => (this.season() === 1 ? 1.3 : 1) * ({ heat: 2.5, drought: 1.6 }[this.harsh(a.planet, a.layer, a.y)] ?? 1), () => 1 + Math.max(0, this.airAt(a.planet, a.layer, a.x, a.y).t - 22) * 0.05) * this.phys('thirst')) / 60);
     if (s) { s.left -= rest ? 3 : 1; if (s.kind === 'fever' && !rest) a.energy = Math.max(0, a.energy - 1 / 45); if (s.left <= 0) this.heal(a); }
     if ((this.tick + hash(a.name)) % 10) return true; let ok = true;
     if (a.water <= 0) { this.hurt(a, 1, '脫水'); ok = false; } else if (a.water < 20 && this.tick - (a.dryNote ?? -999) > 400) { a.dryNote = this.tick; this.notify(a, '你很渴'); }
     if (a.sick && !rest) { this.hurt(a, 0.35, ILL[a.sick.kind]); ok = false; }
-    const hot = this.swelter(a); if (hot > 0) { this.hurt(a, hot, '酷熱'); if (hot > 0.3) ok = false; if (this.tick - (a.hotNote ?? -999) > 300) { a.hotNote = this.tick; this.notify(a, '你快中暑了'); } }
-    const cold = this.chill(a, c); if (cold > 0) { this.hurt(a, cold, '寒冷'); if (cold > 0.3) ok = false; if (this.tick - (a.coldNote ?? -999) > 300) { a.coldNote = this.tick; this.notify(a, '你正在失溫'); } } return ok;
+    const air = this.em('air') ? this.exposure(a) : null, hot = this.mix(() => this.swelter(a), () => air.hot); if (hot > 0) { this.hurt(a, hot, '酷熱'); if (hot > 0.3) ok = false; if (this.tick - (a.hotNote ?? -999) > 300) { a.hotNote = this.tick; this.notify(a, '你快中暑了'); } }
+    const cold = this.mix(() => this.chill(a, c), () => air.cold); if (cold > 0) { this.hurt(a, cold, '寒冷'); if (cold > 0.3) ok = false; if (this.tick - (a.coldNote ?? -999) > 300) { a.coldNote = this.tick; this.notify(a, '你正在失溫'); } } return ok;
   },
 
   // ---- the slow clock
   tickNature() {
     if (this.classic || this.tick % BEAT) return; this.tickClimate(); const live = Object.values(this.agents).filter((a) => a.act || this.tick - a.lastActive < BEAT), around = (p, l, x, y) => live.some((a) => a.planet === p && a.layer === l && this.dist(this.planet(p), a.x, a.y, x, y) <= 48);
     const add = (k, v) => this.filth.set(k, (this.filth.get(k) ?? 0) + v);
-    for (const a of live) { this.findLosses(a); add(this.cell(a.planet, a.layer, a.x, a.y), 1.2); const n = this.rotIn(a.inv, 1); if (n && this.tick - (a.rotNote ?? -9999) >= BEAT * 2) { a.rotNote = this.tick; this.notify(a, `背包裡有 ${n} 份食物壞掉了，變成腐敗物 (rot)`); } }
+    for (const a of live) { this.findLosses(a); add(this.cell(a.planet, a.layer, a.x, a.y), 1.2); const n = this.rotIn(a.inv, this.mix(() => 1, () => this.rotRate(a.planet, a.layer, a.x, a.y))); if (n && this.tick - (a.rotNote ?? -9999) >= BEAT * 2) { a.rotNote = this.tick; this.notify(a, `背包裡有 ${n} 份食物壞掉了，變成腐敗物 (rot)`); } }
     this.ageThings(around, add); this.freezePlants(around);
     for (const [k, v] of this.filth) { const n = v * 0.85 - (this.drains?.get(k) ?? 0); if (n > 0.5) this.filth.set(k, n); else this.filth.delete(k); }
-    this.spread(live); if (this.tick % DAY === 0) for (const [k, v] of this.soil) { const [p, l, i] = k.split('/'); if (this.blocks[this.planet(p).layers[l].block[i]].id === 'crop') continue; if (v < SOIL) this.soil.set(k, Math.min(SOIL, v + 4)); if (this.soil.get(k) === SOIL) this.soil.delete(k); }
+    this.spread(live); if (this.tick % DAY === 0) for (const [k, v] of this.soil) { const [p, l, i] = k.split('/'); if (this.blocks[this.planet(p).layers[l].block[i]].id === 'crop') continue; const full = this.virgin(p, +l, +i); if (v < full) this.soil.set(k, Math.min(full, v + 4)); if (this.soil.get(k) === full) this.soil.delete(k); }
   },
   /** Food turns to rot. `f` is how much of the normal rate applies. */
   rotIn(inv, f) { const r = this.phys('spoil') * f; if (!r) return 0; let n = 0; for (const k in inv) { const d = this.items[k], s = Math.min(0.99, (d.spoil ?? (d.food ? 0.15 : 0)) * r); if (!s) continue; const q = Math.min(inv[k], some(inv[k] * (1 - (1 - s) ** (BEAT / DAY)))); if (q) { this.invAdd(inv, k, -q); n += q; } } if (n) this.invAdd(inv, 'rot', n); return n; },
@@ -98,7 +98,7 @@ export const NatureMixin = {
     for (const [k, m] of this.meta) {
       const [p, ls, is] = k.split('/'), l = +ls, i = +is, P = this.planet(p), b = this.blocks[P.layers[l].block[i]], x = i % P.w, y = Math.floor(i / P.w); if (!around(p, l, x, y)) continue;
       if (b.clean && !m.broken) { const c = this.cell(p, l, x, y); this.drains.set(c, (this.drains.get(c) ?? 0) + b.clean); }
-      if (m.inv) { const biome = this.at(p, l, x, y).biome; this.rotIn(m.inv, (m.broken ? 1 : 1 - (b.keep ?? 0.3)) * (this.freezing(biome) && l === 0 ? 0.4 : 1)); if (m.inv.rot) add(this.cell(p, l, x, y), Math.min(4, m.inv.rot * 0.1)); }
+      if (m.inv) { const biome = this.at(p, l, x, y).biome; this.rotIn(m.inv, (m.broken ? 1 : 1 - (b.keep ?? 0.3)) * this.mix(() => (this.freezing(biome) && l === 0 ? 0.4 : 1), () => this.rotRate(p, l, x, y))); if (m.inv.rot) add(this.cell(p, l, x, y), Math.min(4, m.inv.rot * 0.1)); }
       if (b.fire && m.until > this.tick && this.harsh(p, l, y) === 'ice') m.until = Math.max(this.tick, m.until - 2 * BEAT); // three times the fuel to keep the ice out
       if (b.fire && !b.natural && m.until > this.tick && this.harsh(p, l, y) === 'rain' && !this.roofed(p, l, x, y)) m.until = Math.max(this.tick, m.until - 4 * BEAT); // rain puts out an open fire
       if (!rate || b.natural || NO_WEAR.has(b.id) || m.broken) continue;
@@ -120,15 +120,15 @@ export const NatureMixin = {
   },
   roofed(p, l, x, y) { return l > 0 || [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => this.room(p, l, x + dx, y + dy)); }, // a hearth fills its own tile, so look beside it too
   freezePlants(around) {
-    if ((this.season() !== 3 && !this.climate()) || !this.phys('frost')) return; const dead = new Map();
+    if ((this.season() !== 3 && !this.climate() && !this.em('air')) || !this.phys('frost')) return; const dead = new Map();
     for (const [k, m] of [...this.meta]) {
       const [p, ls, is] = k.split('/'), l = +ls, i = +is, P = this.planet(p), b = this.blocks[P.layers[l].block[i]]; if (b.id !== 'crop' && b.id !== 'sapling') continue; const x = i % P.w, y = Math.floor(i / P.w); if (!around(p, l, x, y)) continue;
-      if (Math.random() < this.frostRisk(p, l, this.at(p, l, x, y), m)) { this.set(p, l, i, { b: 'air' }); const d = dead.get(m.owner) ?? dead.set(m.owner, { n: 0, x, y }).get(m.owner); d.n++; }
+      const at = this.at(p, l, x, y), [risk, why] = this.em('air') ? this.wither(p, l, at, m) : [0]; if (Math.random() < this.mix(() => this.frostRisk(p, l, at, m), () => risk)) { this.set(p, l, i, { b: 'air' }); const d = dead.get(m.owner) ?? dead.set(m.owner, { n: 0, x, y, why: risk > 0 ? why : null }).get(m.owner); d.n++; }
     }
-    for (const [n, d] of dead) { const o = this.byName(n ?? ''); if (o) this.notify(o, `${this.harsh('earth', 0, d.y) === 'heat' ? '酷熱曬死' : { drought: '乾旱枯死', rain: '積水爛死', veil: '寒冷昏暗害死' }[this.harsh('earth', 0, d.y)] ?? '低溫凍死'}了你種的 ${d.n} 株植物，例如 (${d.x},${d.y})`); }
+    for (const [n, d] of dead) { const o = this.byName(n ?? ''); if (o) this.notify(o, `${d.why ? d.why : this.harsh('earth', 0, d.y) === 'heat' ? '酷熱曬死' : { drought: '乾旱枯死', rain: '積水爛死', veil: '寒冷昏暗害死' }[this.harsh('earth', 0, d.y)] ?? '低溫凍死'}了你種的 ${d.n} 株植物，例如 (${d.x},${d.y})`); }
   },
   spread(live) {
-    const s = this.phys('sickness') * (this.season() === 3 ? 1.5 : 1); if (!s) return; const damp = (a) => (this.harsh(a.planet, a.layer, a.y) === 'rain' ? 2 : 1); const ill = live.filter((a) => a.sick?.kind === 'fever');
+    const s = this.phys('sickness') * (this.season() === 3 ? 1.5 : 1); if (!s) return; const damp = (a) => this.mix(() => (this.harsh(a.planet, a.layer, a.y) === 'rain' ? 2 : 1), () => this.mug(a.planet, a.layer, a.x, a.y)); const ill = live.filter((a) => a.sick?.kind === 'fever');
     for (const a of live) {
       if (a.sick) continue; const P = this.planet(a.planet), o = ill.find((q) => q !== a && q.planet === a.planet && q.layer === a.layer && this.dist(P, a.x, a.y, q.x, q.y) <= 3 && Math.random() < 0.12 * s * damp(a));
       if (o) this.sicken(a, 'fever', `在 ${o.name} 身邊被傳染`); else if (Math.random() < Math.max(0, this.filthAt(a) - 20) * 0.001 * s * damp(a)) this.sicken(a, 'fever', '這一帶人多又髒');

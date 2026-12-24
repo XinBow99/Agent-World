@@ -14,7 +14,7 @@ test('special goods lie in few places, away from people, and survive a save', ()
   const { w } = full(), s = w.nature.em.sites; assert.ok(s.length >= 6, `${s.length} sites`); const spawn = w.spawnPoint(), P = w.planet('earth'); for (const q of s) assert.ok(w.dist(P, q.x, q.y, spawn.x, spawn.y) >= 25); const q = World.load(w.serialize()); assert.equal(JSON.stringify(q.nature.em.sites), JSON.stringify(s)); const n = (v) => v.planet('earth').layers[0].block.reduce((t, b) => t + (v.blocks[b].id === s[0].id), 0); assert.ok(n(w) >= 8); assert.equal(n(q), n(w));
 });
 test('taking too much from one place slows what grows back there, and rest heals it', () => {
-  const { w } = full(), k = w.zone('earth', 0, 100, 100, 'tree'); assert.equal(w.tired('earth', 0, 100, 100, 'tree'), 1); w.strain(k, 9); assert.equal(w.tired('earth', 0, 100, 100, 'tree'), 4); assert.equal(w.tired('earth', 0, 100, 100, 'bush'), 1); assert.equal(w.tired('earth', 0, 300, 100, 'tree'), 1); w.tick += DAY * 6; assert.ok(w.tired('earth', 0, 100, 100, 'tree') < 2);
+  const { w } = full(), k = w.zone('earth', 0, 100, 100, 'tree'); w.nature.em.off = ['air']; assert.equal(w.tired('earth', 0, 100, 100, 'tree'), 1); w.strain(k, 9); assert.equal(w.tired('earth', 0, 100, 100, 'tree'), 4); assert.equal(w.tired('earth', 0, 100, 100, 'bush'), 1); assert.equal(w.tired('earth', 0, 300, 100, 'tree'), 1); w.tick += DAY * 6; assert.ok(w.tired('earth', 0, 100, 100, 'tree') < 2);
 });
 test('nothing can be proposed out of nothing, but fair trades and paid work pass', async () => {
   const { w, a } = full(), bad = async (content, re) => { const r = await run(w, a, 'propose', { title: 'x', content }); assert.equal(r.ok, false, JSON.stringify(content)); assert.match(r.text, re); };

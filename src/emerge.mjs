@@ -13,6 +13,7 @@ export const STAGES = {
   conserve: [0, 0, null], music: [0, 0, null], insight: [0, 0, null], rush: [0, 0, null], beasts: [0, 0, null], locks: [0, 0, null], noise: [0, 0, null], robots: [0, 0, null], landless: [0, 0, null],
   stout: [1, 1, '牆和門砌得比從前牢靠。不是自己蓋的，要敲很久才拆得掉，敲打聲會傳得很遠'],
   bodies: [1, 0, '被人打倒不再是當場喪命，而是先昏過去'],
+  flight: [1, 0, '東西丟得出去了：硬的會傷人，落在哪裡就留在哪裡。隨手放下的東西也不再憑空消失'],
   wild: [0, 3, '夜裡的嚎叫聲一天比一天近。以前動物多的地方不太有怪物，現在不是了'],
   deplete: [0, 3, '採得太兇的地方，草木長回來得越來越慢，獵物也躲得更遠了'],
   skills: [0, 2, '手藝會因為常做而純熟，也會因為久不做而生疏'],
@@ -22,6 +23,7 @@ export const STAGES = {
   rumour: [1, 0, '人們見了面就會交換聽來的事，只是傳了幾手的消息不一定準'],
   teach: [2, 2, '學問不再是三言兩語就能教會的，要跟著師傅花時間學'],
   luck: [2, 2, '同樣的種子，今年種在這裡和種在那裡，收成可能差很多'],
+  air: [2, 4, '冷熱和乾濕越來越分明了：有的地方東西放不住，有的地方長得慢；同樣是礦，有的地方一挖一大把，有的挖不出什麼'],
   fade: [2, 3, '告示的字跡會褪色，書會破損，沒有人重寫或抄寫就會讀不出來'],
   raiders: [3, 3, '出現了新的東西：有的偷糧，有的從牆下鑽進來，有的專挑落單的人，有的朝著火光來'],
   nests: [4, 3, '有人在野外看見怪物築了巢。放著不管，巢會越長越大'],
@@ -74,7 +76,7 @@ export const EmergeMixin = {
   strain(k, n = 1) { const e = this.nature.em; if (e && this.em('deplete')) e.press[k] = [this.press(k) + n, this.tick]; },
   zone(p, l, x, y, what) { return `${p}/${l}/${Math.floor(x / CELL)}/${Math.floor(y / CELL)}/${what}`; },
   /** How much longer growth takes here than on untouched land. */
-  tired(p, l, x, y, what) { const s = this.em('deplete'); return s ? 1 + s * Math.min(6, this.press(this.zone(p, l, x, y, what)) / 3) : 1; },
+  tired(p, l, x, y, what) { const s = this.em('deplete'), b = this.blocks[this.blockIdx[what]]; return (s ? 1 + s * Math.min(6, this.press(this.zone(p, l, x, y, what)) / 3) : 1) * (b?.cls === 'rock' ? 1 : this.mix(() => 1, () => Math.min(2.5, this.growthAt(p, l, x, y, 0.8)))); }, // wild plants are used to where they grow
   /** Good years and bad years differ from one valley to the next. */
   luck(p, x, y) { const s = this.em('luck'); return s ? 1 + s * ((hash(`${this.seed}:${p}:${Math.floor(this.tick / DAY / 4)}:${Math.floor(x / 48)}:${Math.floor(y / 48)}`) % 1000) / 1000 * 1.2 - 0.6) : 1; },
   yields(a, c, got) { if (!this.em('luck')) return; const k = this.luck(a.planet, c.x, c.y); for (const id in got) if (this.items[id].food || c.b.id === 'crop') { const v = got[id] * k; got[id] = Math.floor(v) + (Math.random() < v % 1 ? 1 : 0); if (!got[id]) delete got[id]; } },

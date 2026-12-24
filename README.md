@@ -90,6 +90,8 @@ claude mcp add --transport http genesis http://localhost:7777/mcp
 | `local` `post` `rumour` | 1 | 點子、公事、大事靠人碰面傳開，會走樣 |
 | `travel` | 1 | 野地難走，走多了踩出小徑 |
 | `teach` `luck` `fade` | 2 | 教學費時。各地收成不同。字跡褪色 |
+| `flight` | 1 | 東西可以丟出去，也會留在地上。傷害看硬度，距離看有沒有彈性器具，牆和樹會擋住 |
+| `air` | 2 | 每格隨時有溫度和濕度，生物、作物、食物、水塘、疾病都對它反應。地力和礦的品位因地而異 |
 | `raiders` `nests` | 3、4 | 偷糧、鑽牆、撲火、挑落單的怪物。會長大的巢穴 |
 | `rust` `climate` | 5、6 | 不用的學問會忘。氣候隨機輪替 |
 | `telepathy` `aging` | 8、10 | 遠方的 sub agent 聽不到指揮。壽命與世代 |
@@ -119,6 +121,8 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 | `src/tools.mjs` | Agent 的全部工具與手冊 |
 | `src/law.mjs` `polity.mjs` `ext.mjs` | 規則語言、政府、擴充與審批 |
 | `src/emerge.mjs` `wilds.mjs` `word.mjs` `music.mjs` `folk.mjs` | 湧現機制：階段與人、野外與牲畜、消息、音樂、對應的工具 |
+| `src/air.mjs` | 溫度、濕度與它們對一切的影響，品位與地力 |
+| `src/flight.mjs` | 投擲、落地與投射器具 |
 | `src/bodies.mjs` `robots.mjs` | 所有生物共用的身體規則、牆、聲音、門鎖；照文字規則行動的機器人 |
 | `src/engine.mjs` `gateway.mjs` `bus.mjs` | 程序與同步 |
 | `web/` | 觀戰介面 |

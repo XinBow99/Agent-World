@@ -3,7 +3,7 @@
 // vars.monsters and vars.disasters are multipliers (unset = 1, 0 = none).
 import { DAY } from './data.mjs';
 const MACH = 20, rnd = (n) => Math.floor(Math.random() * n), pick = (l) => l[rnd(l.length)];
-const SOFT = new Set(['crop', 'sapling']), KEEP = new Set(['shaft', 'grave', 'flag', 'sign']);
+const SOFT = new Set(['crop', 'sapling']), KEEP = new Set(['shaft', 'grave', 'loose-pile', 'flag', 'sign']);
 /** Walls, doors and furniture-like solids. Containers, stations and machines survive, so nobody's goods vanish. */
 export const breakable = (b) => !b.natural && !b.container && !b.machine && !b.station && !KEEP.has(b.id) && (b.solid || b.door);
 const burns = (b) => (b.natural && (b.cls === 'plant' || (b.cls === 'wood' && b.id !== 'cactus'))) || SOFT.has(b.id) || (breakable(b) && b.cls === 'wood');
@@ -34,8 +34,8 @@ export const HazardMixin = {
     const dark = !a.layer && night && this.lit({ ...a, x: c.x, y: c.y }), on = (d) => !d.em || Math.random() < this.em(d.em); // light keeps most things off, not the ones that dig, steal or come for the light itself
     const foe = (d) => d.hostile && on(d) && (!dark || ['dig', 'thief', 'light'].includes(d.ai)) && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
     const p = (a.layer ? 0.3 : night ? 0.35 + Math.min(0.35, age * 0.06) : 0.06) * this.rate('monsters'), pack = Math.min(5, 1 + Math.floor(age / 1.5)); // packs grow the longer someone has lived here
-    if (foes < pack && Math.random() < p) { const k = weigh(all.filter(([, d]) => foe(d))); if (k) return k; }
-    const k = a.layer ? null : weigh(all.filter(([, d]) => !d.hostile && on(d) && d.biomes?.includes(c.biome))); return k && Math.random() < this.gameHere(a, k) ? k : null;
+    if (foes < pack && Math.random() < p) { const k = weigh(all.filter(([k, d]) => foe(d) && this.atEase(k, a.planet, a.layer, c.x, c.y))); if (k) return k; }
+    const k = a.layer ? null : weigh(all.filter(([k, d]) => !d.hostile && on(d) && d.biomes?.includes(c.biome) && this.atEase(k, a.planet, a.layer, c.x, c.y))); return k && Math.random() < this.gameHere(a, k) ? k : null;
   },
   /** A blocked monster works on the obstacle. Returns true while it is busy. */
   gnaw(m, d, c) {
@@ -60,7 +60,7 @@ export const HazardMixin = {
       const who = Object.values(this.agents).filter((a) => a.act && this.ageOf(a) >= 1); if (rate > 0 && who.length && this.hazards.length < 4) {
         const a = pick(who), P = this.planet(a.planet), x = a.x + rnd(25) - 12, y = Math.max(4, Math.min(P.h - 5, a.y + rnd(25) - 12)), here = { planet: a.planet, layer: 0, x: ((x % P.w) + P.w) % P.w, y }, kinds = ['quake', 'meteor'];
         if (P.def.air) { kinds.push('storm', 'storm', 'blizzard'); if (this.findNear(here, 6, burns)) kinds.push('wildfire', 'wildfire'); if ([...this.tilesOf({ planet: a.planet, x, y, r: 8 })].some((c) => c.g.water)) kinds.push('flood', 'flood'); if (!this.classic) { const s = this.season(); kinds.push(...(s === 0 ? ['storm', 'flood'].filter((k) => kinds.includes(k)) : s === 1 ? ['drought', 'drought', 'drought', ...(kinds.includes('wildfire') ? ['wildfire'] : [])] : s === 2 ? ['drought', 'storm'] : s === 3 ? ['blizzard', 'blizzard', 'blizzard', 'blizzard'] : ['drought'])); const z = this.harsh(a.planet, 0, y); if (z) kinds.push(...(z === 'rain' ? ['storm', 'storm', 'storm', 'storm', ...(kinds.includes('flood') ? Array(6).fill('flood') : [])] : Array(z === 'veil' ? 3 : 8).fill(z === 'ice' || z === 'veil' ? 'blizzard' : 'drought')), ...(['heat', 'drought'].includes(z) && kinds.includes('wildfire') ? ['wildfire', 'wildfire', 'wildfire'] : [])); } }
-        this.startHazard(pick(kinds), a.planet, x, y);
+        this.startHazard(pick(this.likely(kinds, a.planet, x, y)), a.planet, x, y);
       }
     }
     for (const h of this.hazards) if (this.tick >= h.start) this.runHazard(h);

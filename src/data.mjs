@@ -81,6 +81,7 @@ nat('den-nest', '怪物巢穴', '@', '#6a2a4a', { hard: 40, tier: 1, cls: 'rock'
 // ---- system
 b('shaft', '豎井', 'V', '#22201c', { solid: false, hard: 9999, drops: {}, shape: 'shaft' });
 b('grave', '墳墓', '+', '#c8c8d0', { solid: false, hard: 4, drops: {}, container: true, shape: 'grave' });
+b('loose-pile', '地上的東西', ';', '#b8a888', { solid: false, hard: 1, drops: {}, container: true, shape: 'pile' }); // whatever was dropped or thrown, see flight.mjs
 b('sapling', '樹苗', 's', '#7fbf5f', { solid: false, hard: 2, shape: 'plant' });
 b('crop', '農作物', 'w', '#b8c24a', { solid: false, hard: 2, cls: 'plant', drops: {}, shape: 'plant' });
 // ---- building
@@ -133,7 +134,7 @@ export const BLOCKS = B;
 const I = {};
 // props drive agent inventions: h hardness, e energy, n nutrition, v beauty
 const it = (id, zh, o = {}) => (I[id] = { id, zh, h: 0, e: 0, n: 0, v: 0, ...o });
-for (const x of B) if (!x.natural && !['air', 'shaft', 'grave', 'crop'].includes(x.id)) it(x.id, x.zh, { place: x.id });
+for (const x of B) if (!x.natural && !['air', 'shaft', 'grave', 'loose-pile', 'crop'].includes(x.id)) it(x.id, x.zh, { place: x.id });
 it('wood', '原木', { h: 1, e: 1 }); it('planks', '木板', { h: 1, e: 1 }); it('stick', '木棍', { h: 1, e: 1 });
 it('fiber', '纖維'); it('rope', '繩子', { h: 1 }); it('seeds', '種子', { n: 2 }); it('sapling', '樹苗', { place: 'sapling' });
 it('flower', '花', { v: 4 }); it('stone', '石頭', { h: 2 }); it('dirt', '泥土'); it('sand', '沙'); it('clay', '黏土', { h: 1 });
@@ -175,6 +176,8 @@ it('spacesuit', '太空衣', { armor: 0.3, warm: true, suit: true }); it('oxygen
 it('backpack', '背包', { bag: 300 }); it('boat', '木船', { boat: true }); it('radio', '無線電', { signal: 120 }); it('monster_core', '魔核', { h: 5, e: 8, v: 6 });
 it('rocket', '火箭', { h: 5, ship: 1 }); it('starship', '星艦', { h: 8, ship: 2 });
 for (const f of ['wood_floor', 'stone_floor', 'steel_floor']) it(f, GROUNDS.find((g) => g.id === f).zh, { floor: f });
+// s: springiness. What bends and comes back can throw things
+for (const [id, s] of Object.entries({ wood: 1, planks: 1, stick: 2, rope: 2, fiber: 1, hide: 2, 'sheep-wool': 1, copper_ingot: 1, iron_ingot: 1, wire: 2, gear: 1, aluminum: 2, steel_ingot: 3, plastic: 3, titanium: 3, xeno_alloy: 5 })) I[id].s = s;
 export const ITEMS = I;
 
 const R = [];
@@ -276,7 +279,7 @@ export const MOBS = {
   behemoth: { zh: '遠古巨獸', hp: 260, color: '#8a2a2a', dmg: 18, hostile: true, night: true, from: 5, breaks: 30, w: 0.12, drops: { monster_core: [4, 7], hide: [5, 8], raw_meat: [6, 10] } },
   bear: { zh: '棕熊', hp: 45, color: '#6a4426', dmg: 8, hostile: true, from: 0.7, drops: { raw_meat: [3, 5], hide: [2, 4] }, biomes: ['forest', 'taiga'] },
   bog_horror: { zh: '沼澤怪', hp: 40, color: '#4a6a3a', dmg: 9, hostile: true, from: 1, drops: { clay: [3, 6], monster_core: [1, 1, 0.3] }, biomes: ['swamp', 'jungle'] },
-  golem: { zh: '岩石巨像', hp: 80, color: '#8a8890', dmg: 12, hostile: true, from: 2, breaks: 24, drops: { stone: [6, 12], iron_ore: [1, 3], monster_core: [1, 2] }, biomes: ['mountain', 'snow_mountain'] },
+  golem: { zh: '岩石巨像', hp: 80, color: '#8a8890', dmg: 12, hostile: true, from: 2, breaks: 24, hurls: 'stone', drops: { stone: [6, 12], iron_ore: [1, 3], monster_core: [1, 2] }, biomes: ['mountain', 'snow_mountain'] },
   deep_horror: { zh: '深淵獸', hp: 70, color: '#6a2a5a', dmg: 13, hostile: true, layer: [2], drops: { crystal: [1, 2, 0.5], monster_core: [1, 2] } },
   wolf: { zh: '狼', hp: 24, color: '#70747c', dmg: 6, hostile: true, night: true, w: 3, drops: { hide: [1, 2], raw_meat: [1, 1] }, tame: { eats: ['raw_meat', 'cooked_meat', 'river-fish'], ease: 0.4, guard: true } },
   cave_spider: { zh: '洞穴蜘蛛', hp: 22, color: '#3a2a3a', dmg: 6, hostile: true, layer: [1, 2], drops: { fiber: [2, 4] } },
@@ -313,5 +316,5 @@ export const primitives = () => {
   const recipes = Object.fromEntries(Object.values(RECIPES).filter((r) => !r.tech).map((r) => [r.id, r])), keep = new Set(['seeds', 'sapling', 'wheat', 'berries', 'rot', ...EM_ITEMS]);
   for (const r of Object.values(recipes)) { keep.add(r.out); for (const i in r.in) keep.add(i); }
   for (const g of GROUNDS) if (g.gives) keep.add(g.gives); for (const s of [...BLOCKS.filter((b) => b.natural), ...Object.values(MOBS)]) for (const i in s.drops) keep.add(i);
-  return { recipes, items: Object.fromEntries(Object.entries(ITEMS).filter(([i]) => keep.has(i))), blocks: BLOCKS.filter((b) => b.natural || keep.has(b.id) || ['air', 'shaft', 'grave', 'crop'].includes(b.id)) };
+  return { recipes, items: Object.fromEntries(Object.entries(ITEMS).filter(([i]) => keep.has(i))), blocks: BLOCKS.filter((b) => b.natural || keep.has(b.id) || ['air', 'shaft', 'grave', 'loose-pile', 'crop'].includes(b.id)) };
 };
