@@ -1,0 +1,4 @@
+{
+  // Secrets (set with `wrangler secret`): ORIGIN = https address of the real server, EDGE_TOKEN = same value as in ../.env
+  "name": "genesis-world", "main": "index.js", "compatibility_date": "2026-12-01", "workers_dev": true, "preview_urls": false, "send_metrics": false
+}

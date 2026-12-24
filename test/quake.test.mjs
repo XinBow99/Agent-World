@@ -1,0 +1,5 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { World } from '../src/world.mjs';
+test('a stronger quake fells more walls, survives a save, and an ordinary one is unchanged', () => {
+  const run = (force) => { let w = new World({ seed: 42 }), fell = 0, all = 0; for (let n = 0; n < 6; n++) { const spots = []; for (let y = 100; y < 120; y++) for (let x = 100; x < 120; x++) { w.set('earth', 0, y * w.planet('earth').w + x, { b: 'wood_wall' }); spots.push([x, y]); } const h = w.startHazard('quake', 'earth', 110, 110, 0); if (force) h.force = force; w = World.load(w.serialize()); const q = w.hazards.find((k) => k.id === h.id); assert.equal(q.force, force); w.runHazard(q); all += spots.length; fell += spots.filter(([x, y]) => w.at('earth', 0, x, y).b.id !== 'wood_wall').length; w.hazards = []; } return fell / all; };
+  const one = run(undefined), three = run(3); console.log('木牆倒塌率', one.toFixed(3), three.toFixed(3)); assert.ok(three > one * 2 && three < one * 4, `${one} ${three}`);
+});

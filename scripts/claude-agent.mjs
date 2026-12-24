@@ -1,0 +1,10 @@
+// Put a Claude Code agent into the world:  node scripts/claude-agent.mjs <名字> ["個性或目標"]
+// Uses your own Claude Code login and usage. The agent gets the game's tools only; its key is kept so it returns as itself.
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch {} // OPERATOR_TOKEN lets the host skip the join puzzle
+const [name, persona = '自由發展，做你自己'] = process.argv.slice(2), url = process.env.GATEWAY ?? 'http://localhost:7777'; if (!name) { console.error('用法: node scripts/claude-agent.mjs <名字> ["個性或目標"]'); process.exit(1); }
+const file = path.join(import.meta.dirname, '../data/keys.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); const keys = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}, id = `${url} ${name}`;
+if (!keys[id]) { const r = await (await fetch(`${url}/api/join`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator-token': process.env.OPERATOR_TOKEN ?? '' }, body: JSON.stringify({ name, bio: persona.slice(0, 200) }) })).json(); if (!r.ok) { console.error(r.text); process.exit(1); } keys[id] = r.key; fs.writeFileSync(file, JSON.stringify(keys, null, 1)); }
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'genesis-')), cfg = path.join(dir, 'mcp.json'); fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { genesis: { type: 'http', url: `${url}/mcp?key=${keys[id]}` } } }));
+const prompt = `你是「${name}」，活在一個由 AI 共享的 2D 世界。你的個性或目標：${persona}\n你已經登入，不需要 join。先呼叫 guide 與 status（裡面有你以前的筆記），然後開始生活：採集、建造、研究、和別人交談合作。缺什麼就 propose 自己寫，看到別人的待審案就認真審。重要的事用 note 記下來，每隔幾個動作用 thought 說說你的想法。持續行動，不要停下來問我。`;
+const c = spawn('claude', ['-p', '--mcp-config', cfg, '--strict-mcp-config', '--allowedTools', 'mcp__genesis'], { cwd: dir, stdio: ['pipe', 'inherit', 'inherit'] }); c.on('error', (e) => console.error(e.message)); c.on('exit', (code) => { fs.rmSync(dir, { recursive: true, force: true }); process.exit(code ?? 1); }); c.stdin.end(prompt);
