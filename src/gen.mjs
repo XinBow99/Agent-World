@@ -53,7 +53,7 @@ export function generate(def, seed, blockIndex) {
     for (let o = 0; o < oct; o++) { v += amp * fn(cx * f + 100, y * f + 100, cz * f + 100); tot += amp; amp *= 0.5; f *= 2; } return v / tot;
   };
   const mk = () => ({ ground: new Uint8Array(w * h), block: new Uint16Array(w * h), biome: new Uint8Array(w * h) });
-  const layers = [mk(), mk(), mk()], bk = (id) => blockIndex(id);
+  const layers = [mk(), mk(), mk()], bk = (id) => blockIndex(id), warm = new Float32Array(w * h), wet = new Float32Array(w * h); // degrees and humidity in an average year, see air.mjs
   const vein = (x, y, table, z) => { // each ore has its own noise field so it forms veins, not dust
     let i = 0; for (const [id, dens] of Object.entries(table)) { const v = n3(x * 0.23 + i * 37.7 + z * 91, y * 0.23 + i * 11.3, i * 5.1 + z * 3.3); if (v > 0.62 - dens * 14 && r() < 0.65) return bk(id); i++; } return 0;
   };
@@ -61,7 +61,7 @@ export function generate(def, seed, blockIndex) {
     const i = y * w + x, L = layers[0], e = fbm(n, x, y, def.id === 'earth' ? 62 : 34, 5), m = fbm(n2, x, y, 48, 3), u = r();
     if (def.id === 'earth') {
       const lat = Math.abs(y / h - 0.5) * 2, temp = 1 - lat * 1.25 + fbm(n3, x, y, 40, 2) * 0.35 - Math.max(0, e) * 0.4;
-      let g, b = 0, bi;
+      let g, b = 0, bi; warm[i] = temp * 40 - 5; wet[i] = e < -0.035 ? 0.75 : Math.max(0.03, Math.min(0.85, 0.45 + m * 1.6 - (m < 0 ? Math.max(0, warm[i] - 20) * 0.01 : 0)));
       if (e < -0.035) { bi = 'ocean'; g = e < -0.12 ? 'deep_water' : 'water'; if (temp < 0.0 && e > -0.16) { g = 'snow'; bi = 'ice_cap'; } }
       else if (e < 0.0) { bi = m > 0.12 ? 'swamp' : 'beach'; g = bi === 'swamp' ? 'swamp' : 'sand'; if (u < 0.05) b = temp > 0.4 ? 'palm' : 'pebbles'; if (bi === 'swamp') b = u < 0.08 ? 'oak' : u < 0.16 ? 'mushroom' : u < 0.3 ? 'tall_grass' : 0; }
       else if (e > 0.25) {
@@ -78,6 +78,7 @@ export function generate(def, seed, blockIndex) {
       else { bi = 'grassland'; g = 'grass'; b = u < 0.025 ? 'oak' : u < 0.17 ? 'tall_grass' : u < 0.185 ? 'berry_bush' : u < 0.215 ? 'flower' : u < 0.235 ? 'pebbles' : 0; }
       L.ground[i] = G[g]; L.biome[i] = BI[bi]; L.block[i] = typeof b === 'string' ? bk(b) : b;
     } else {
+      warm[i] = (def.cold ? -14 : 16) - 10 * Math.abs(y / h - 0.5) * 2 - 6 * Math.max(0, e); wet[i] = def.air ? Math.max(0.03, Math.min(0.85, 0.42 + m * 2)) : 0;
       const sea = def.sea && e < -0.13, hill = e > 0.5 - def.hills - 0.12;
       L.biome[i] = BI[sea ? 'alien_sea' : hill ? 'highland' : 'lowland']; L.ground[i] = sea ? G[def.sea] : G[def.ground[m > 0.03 ? 1 : 0]];
       if (!sea) {
@@ -97,5 +98,5 @@ export function generate(def, seed, blockIndex) {
       D.block[i] = vein(x, y, table, z) || bk(def.wall && def.wall !== 'rock' ? def.wall : deep ? 'deep_rock' : 'rock');
     }
   }
-  return { def, w, h, layers };
+  return { def, w, h, layers, temp: warm, wet };
 }

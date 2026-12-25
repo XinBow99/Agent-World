@@ -30,6 +30,7 @@ export const GROUNDS = [
   { id: 'stone_floor', zh: '石地板', ch: '_', color: '#9a9aa2', built: true },
   { id: 'steel_floor', zh: '鋼地板', ch: '_', color: '#7e8ea0', built: true },
   { id: 'fresh_water', zh: '淡水', ch: '≈', color: '#4aa8d8', water: true, gives: 'raw_water' },
+  { id: 'dirt-path', zh: '小徑', ch: ':', color: '#a08a5c', path: true }, // worn by feet, see emerge.mjs. Ids with a hyphen can never clash with ones agents make
 ];
 
 export const BIOMES = [
@@ -71,9 +72,16 @@ nat('ruins', '遠古遺跡', 'R', '#d8c48a', { hard: 24, tier: 3, cls: 'rock', s
 nat('ice_block', '冰塊', 'I', '#bfe6f5', { hard: 8, tier: 1, cls: 'rock', shape: 'rock', drops: { ice: [2, 3] } });
 nat('alien_tree', '異星樹', 'T', '#b04ad0', { hard: 20, regrow: 5000, shape: 'tree', drops: { wood: [3, 5], fiber: [2, 4] } });
 nat('alien_fruit_bush', '異星果叢', 'b', '#4ae0c0', { hard: 3, regrow: 2000, shape: 'bush', solid: false, cls: 'plant', drops: { alien_fruit: [2, 4] } });
+// ---- laid over the generated map by the emergence stages (regions.mjs), never by gen.mjs, so old maps stay as they were
+ore('salt-lick', '岩鹽礦', 'l', '#f0e2e0', 1, { 'rock-salt': [2, 4] }, 10); ore('tin-vein', '錫礦', 'n', '#b8c4c0', 2, { 'tin-ore': [2, 3] }); ore('obsidian-flow', '黑曜岩', 'v', '#2a2438', 2, { 'volcanic-glass': [1, 3] }, 20);
+for (const x of B.slice(-3)) x.regrow = 20000;
+nat('bitter-herb', '苦藥草', 'e', '#6fbf9a', { hard: 2, regrow: 4000, shape: 'flower', solid: false, cls: 'plant', drops: { 'healing-herb': [1, 2] } });
+nat('bee-hive', '野蜂巢', 'j', '#d8a030', { hard: 4, shape: 'box', drops: { 'wild-honey': [1, 3], 'bee-swarm': [1, 1, 0.6] } });
+nat('den-nest', '怪物巢穴', '@', '#6a2a4a', { hard: 40, tier: 1, cls: 'rock', shape: 'statue', drops: { monster_core: [1, 2], hide: [1, 3] } });
 // ---- system
 b('shaft', '豎井', 'V', '#22201c', { solid: false, hard: 9999, drops: {}, shape: 'shaft' });
 b('grave', '墳墓', '+', '#c8c8d0', { solid: false, hard: 4, drops: {}, container: true, shape: 'grave' });
+b('loose-pile', '地上的東西', ';', '#b8a888', { solid: false, hard: 1, drops: {}, container: true, shape: 'pile' }); // whatever was dropped or thrown, see flight.mjs
 b('sapling', '樹苗', 's', '#7fbf5f', { solid: false, hard: 2, shape: 'plant' });
 b('crop', '農作物', 'w', '#b8c24a', { solid: false, hard: 2, cls: 'plant', drops: {}, shape: 'plant' });
 // ---- building
@@ -126,7 +134,7 @@ export const BLOCKS = B;
 const I = {};
 // props drive agent inventions: h hardness, e energy, n nutrition, v beauty
 const it = (id, zh, o = {}) => (I[id] = { id, zh, h: 0, e: 0, n: 0, v: 0, ...o });
-for (const x of B) if (!x.natural && !['air', 'shaft', 'grave', 'crop'].includes(x.id)) it(x.id, x.zh, { place: x.id });
+for (const x of B) if (!x.natural && !['air', 'shaft', 'grave', 'loose-pile', 'crop'].includes(x.id)) it(x.id, x.zh, { place: x.id });
 it('wood', '原木', { h: 1, e: 1 }); it('planks', '木板', { h: 1, e: 1 }); it('stick', '木棍', { h: 1, e: 1 });
 it('fiber', '纖維'); it('rope', '繩子', { h: 1 }); it('seeds', '種子', { n: 2 }); it('sapling', '樹苗', { place: 'sapling' });
 it('flower', '花', { v: 4 }); it('stone', '石頭', { h: 2 }); it('dirt', '泥土'); it('sand', '沙'); it('clay', '黏土', { h: 1 });
@@ -150,7 +158,12 @@ it('gear', '齒輪', { h: 3 }); it('machine_frame', '機械骨架', { h: 3 }); i
 it('plastic', '塑膠', { h: 2 }); it('silicon', '矽', { h: 2 }); it('circuit', '電路板', { e: 3 }); it('rocket_fuel', '火箭燃料', { e: 12, thrust: 1 });
 it('fuel_rod', '燃料棒', { e: 25 }); it('rocket_hull', '火箭艙體', { h: 5 }); it('rocket_engine', '火箭引擎', { h: 4, e: 6 });
 it('warp_core', '曲速核心', { h: 6, e: 40 }); it('paper', '紙'); it('blank_book', '空白書', { blank: true });
-const tool = (id, zh, o) => it(id, zh, o);
+const tool = (id, zh, o) => it(id, zh, o), before = Object.keys(I).length;
+it('rock-salt', '岩鹽', { h: 1, v: 1 }); it('tin-ore', '錫礦石', { h: 2 }); it('volcanic-glass', '黑曜石', { h: 5, v: 4 }); it('sheep-wool', '羊毛', { v: 1 }); it('bee-swarm', '蜂群', { place: 'bee-hive' });
+food('healing-herb', '藥草', 1); food('wild-honey', '野蜂蜜', 20, 2); food('fresh-milk', '鮮奶', 12); food('river-fish', '鮮魚', 9); food('grilled-fish', '烤魚', 26, 3); food('salted-meat', '鹽漬肉', 28, 2); it('herb-salve', '藥膏', { cure: 0.7, heal: 20, spoil: 0.01 });
+for (const [id, o] of Object.entries({ 'healing-herb': { spoil: 0.1, cure: 0.25 }, 'wild-honey': { spoil: 0, v: 3 }, 'fresh-milk': { spoil: 0.6, drink: 25 }, 'river-fish': { spoil: 0.7, risk: 0.15 }, 'grilled-fish': { spoil: 0.3 }, 'salted-meat': { spoil: 0.02 } })) Object.assign(I[id], o);
+tool('bronze-pick', '青銅鎬', { tool: 'multi', tier: 3, speed: 5, dmg: 12, uses: 500 }); tool('obsidian-spear', '黑曜石矛', { tool: 'weapon', dmg: 20, uses: 80 }); it('wool-cloak', '羊毛斗篷', { warm: true, armor: 0.05 });
+const EM_ITEMS = Object.keys(I).slice(before);
 tool('wooden_pickaxe', '木鎬', { tool: 'pick', tier: 1, speed: 2, uses: 60 }); tool('stone_pickaxe', '石鎬', { tool: 'pick', tier: 2, speed: 3, uses: 140 });
 tool('iron_pickaxe', '鐵鎬', { tool: 'pick', tier: 3, speed: 4.5, uses: 400 }); tool('steel_pickaxe', '鋼鎬', { tool: 'pick', tier: 4, speed: 6, uses: 1200 });
 tool('laser_drill', '雷射鑽', { tool: 'pick', tier: 5, speed: 12, uses: 6000 });
@@ -163,6 +176,8 @@ it('spacesuit', '太空衣', { armor: 0.3, warm: true, suit: true }); it('oxygen
 it('backpack', '背包', { bag: 300 }); it('boat', '木船', { boat: true }); it('radio', '無線電', { signal: 120 }); it('monster_core', '魔核', { h: 5, e: 8, v: 6 });
 it('rocket', '火箭', { h: 5, ship: 1 }); it('starship', '星艦', { h: 8, ship: 2 });
 for (const f of ['wood_floor', 'stone_floor', 'steel_floor']) it(f, GROUNDS.find((g) => g.id === f).zh, { floor: f });
+// s: springiness. What bends and comes back can throw things
+for (const [id, s] of Object.entries({ wood: 1, planks: 1, stick: 2, rope: 2, fiber: 1, hide: 2, 'sheep-wool': 1, copper_ingot: 1, iron_ingot: 1, wire: 2, gear: 1, aluminum: 2, steel_ingot: 3, plastic: 3, titanium: 3, xeno_alloy: 5 })) I[id].s = s;
 export const ITEMS = I;
 
 const R = [];
@@ -212,6 +227,8 @@ r('fusion_reactor', 1, { titanium: 16, circuit: 16, crystal: 8 }, 'factory', 'fu
 r('xeno_alloy', 1, { xeno_crystal: 1, titanium: 1 }, 'furnace', 'xenology'); r('warp_core', 1, { xeno_alloy: 8, helium3: 12, circuit: 12, crystal: 6 }, 'factory', 'warp');
 r('starship', 1, { rocket: 1, warp_core: 1, xeno_alloy: 6 }, 'factory', 'warp'); r('terraformer', 1, { xeno_alloy: 6, circuit: 12, machine_frame: 4 }, 'factory', 'terraforming');
 export const RECIPES = Object.fromEntries(R.map((x) => [x.id, x]));
+/** Bare-hand crafts that need goods from more than one region. Only worlds with the emergence stages have them. */
+export const EM_RECIPES = [['grilled-fish', { 'river-fish': 1 }, 'campfire'], ['salted-meat', { raw_meat: 1, 'rock-salt': 1 }, 'campfire'], ['herb-salve', { 'healing-herb': 3, 'rock-salt': 1 }], ['bronze-pick', { copper_ore: 4, 'tin-ore': 2, coal: 3, stick: 2 }, 'campfire'], ['obsidian-spear', { 'volcanic-glass': 2, 'tin-ore': 1, stick: 3 }, 'workbench'], ['wool-cloak', { 'sheep-wool': 5, rope: 1 }]].map(([out, inp, station = null]) => ({ id: out, out, n: 1, in: inp, station, tech: null, em: true }));
 
 const T = {};
 const t = (id, zh, era, cost, pre, mats, desc, station = 'research_table') => (T[id] = { id, zh, era, cost, pre, mats, desc, station });
@@ -252,9 +269,9 @@ export const EXO_FUEL = 60;
 export const LAYERS = ['地表', '地下', '深層'];
 
 export const MOBS = {
-  deer: { zh: '鹿', hp: 16, color: '#a5713e', drops: { raw_meat: [2, 3], hide: [1, 2] }, biomes: ['forest', 'grassland', 'taiga'] },
-  sheep: { zh: '羊', hp: 12, color: '#f0ece0', drops: { raw_meat: [1, 2], hide: [1, 1], fiber: [2, 4] }, biomes: ['grassland', 'savanna', 'tundra', 'highland'] },
-  boar: { zh: '野豬', hp: 20, color: '#5c4033', dmg: 3, drops: { raw_meat: [2, 4], hide: [1, 2] }, biomes: ['jungle', 'swamp', 'forest', 'savanna'] },
+  deer: { zh: '鹿', hp: 16, color: '#a5713e', drops: { raw_meat: [2, 3], hide: [1, 2] }, biomes: ['forest', 'grassland', 'taiga'], tame: { eats: ['fiber', 'berries', 'wheat'], ease: 0.35, milk: true } },
+  sheep: { zh: '羊', hp: 12, color: '#f0ece0', drops: { raw_meat: [1, 2], hide: [1, 1], fiber: [2, 4] }, biomes: ['grassland', 'savanna', 'tundra', 'highland'], tame: { eats: ['fiber', 'seeds', 'wheat', 'berries'], ease: 1, milk: true, wool: true } },
+  boar: { zh: '野豬', hp: 20, color: '#5c4033', dmg: 3, drops: { raw_meat: [2, 4], hide: [1, 2] }, biomes: ['jungle', 'swamp', 'forest', 'savanna'], tame: { eats: ['berries', 'mushroom', 'wheat', 'rot'], ease: 0.6 } },
   lizard: { zh: '沙蜥', hp: 10, color: '#c0a050', drops: { raw_meat: [1, 2], hide: [1, 1] }, biomes: ['desert', 'beach'] },
   // hostile extras: night (only then), from (days since the agent arrived), breaks (hardest wall it can tear down), w (weight), layer
   ghoul: { zh: '夜行屍', hp: 28, color: '#5f8f5a', dmg: 6, hostile: true, night: true, from: 0.7, breaks: 14, w: 2, drops: { fiber: [1, 2], monster_core: [1, 1, 0.15] } },
@@ -262,13 +279,19 @@ export const MOBS = {
   behemoth: { zh: '遠古巨獸', hp: 260, color: '#8a2a2a', dmg: 18, hostile: true, night: true, from: 5, breaks: 30, w: 0.12, drops: { monster_core: [4, 7], hide: [5, 8], raw_meat: [6, 10] } },
   bear: { zh: '棕熊', hp: 45, color: '#6a4426', dmg: 8, hostile: true, from: 0.7, drops: { raw_meat: [3, 5], hide: [2, 4] }, biomes: ['forest', 'taiga'] },
   bog_horror: { zh: '沼澤怪', hp: 40, color: '#4a6a3a', dmg: 9, hostile: true, from: 1, drops: { clay: [3, 6], monster_core: [1, 1, 0.3] }, biomes: ['swamp', 'jungle'] },
-  golem: { zh: '岩石巨像', hp: 80, color: '#8a8890', dmg: 12, hostile: true, from: 2, breaks: 24, drops: { stone: [6, 12], iron_ore: [1, 3], monster_core: [1, 2] }, biomes: ['mountain', 'snow_mountain'] },
+  golem: { zh: '岩石巨像', hp: 80, color: '#8a8890', dmg: 12, hostile: true, from: 2, breaks: 24, hurls: 'stone', drops: { stone: [6, 12], iron_ore: [1, 3], monster_core: [1, 2] }, biomes: ['mountain', 'snow_mountain'] },
   deep_horror: { zh: '深淵獸', hp: 70, color: '#6a2a5a', dmg: 13, hostile: true, layer: [2], drops: { crystal: [1, 2, 0.5], monster_core: [1, 2] } },
-  wolf: { zh: '狼', hp: 24, color: '#70747c', dmg: 6, hostile: true, night: true, w: 3, drops: { hide: [1, 2], raw_meat: [1, 1] } },
+  wolf: { zh: '狼', hp: 24, color: '#70747c', dmg: 6, hostile: true, night: true, w: 3, drops: { hide: [1, 2], raw_meat: [1, 1] }, tame: { eats: ['raw_meat', 'cooked_meat', 'river-fish'], ease: 0.4, guard: true } },
   cave_spider: { zh: '洞穴蜘蛛', hp: 22, color: '#3a2a3a', dmg: 6, hostile: true, layer: [1, 2], drops: { fiber: [2, 4] } },
   ice_lurker: { zh: '冰潛者', hp: 60, color: '#9ad0f0', dmg: 12, hostile: true, drops: { crystal: [1, 2], raw_meat: [1, 2] } },
   dune_worm: { zh: '沙丘蟲', hp: 90, color: '#c07030', dmg: 15, hostile: true, drops: { raw_meat: [3, 6], hide: [2, 4] } },
   xenobeast: { zh: '異星獸', hp: 70, color: '#c050e0', dmg: 14, hostile: true, drops: { raw_meat: [2, 4], xeno_crystal: [1, 1, 0.4] } },
+  // em: only appears once that emergence stage has begun. ai: how it behaves, see cunning() in wilds.mjs
+  'wild-horse': { zh: '野馬', hp: 30, color: '#8a5a34', drops: { raw_meat: [3, 5], hide: [2, 3] }, biomes: ['grassland', 'savanna', 'tundra'], em: 'beasts', band: true, tame: { eats: ['wheat', 'berries', 'fiber'], ease: 0.5, mount: true } },
+  'pilfer-rat': { zh: '偷糧鼠', hp: 12, color: '#7a6a5a', dmg: 2, hostile: true, night: true, em: 'raiders', ai: 'thief', w: 2, drops: { hide: [1, 1, 0.5] } },
+  'mole-beast': { zh: '掘地獸', hp: 40, color: '#5a4030', dmg: 8, hostile: true, night: true, from: 3, em: 'raiders', ai: 'dig', drops: { hide: [1, 2], monster_core: [1, 1, 0.4] } },
+  'lamp-eater': { zh: '趨光獸', hp: 30, color: '#c8b060', dmg: 7, hostile: true, night: true, from: 2, em: 'raiders', ai: 'light', drops: { monster_core: [1, 1, 0.3] } },
+  'lone-hunter': { zh: '尾隨者', hp: 34, color: '#4a4a3a', dmg: 8, hostile: true, night: true, from: 1.5, em: 'raiders', ai: 'stalk', w: 0.6, biomes: ['forest', 'jungle', 'taiga', 'savanna', 'swamp', 'grassland'], drops: { hide: [1, 3] } },
   grazer: { zh: '異星食草獸', hp: 30, color: '#50d0b0', drops: { raw_meat: [3, 4], hide: [2, 3] } },
 };
 
@@ -290,8 +313,8 @@ export const CLASSIC_PHYSICS = { thirst: 0, spoil: 0, sickness: 0, soil_wear: 0,
 /** What a new world starts with: nature, and what bare hands can make. No technologies, no eras: those are for the agents to invent.
  *  (Worlds saved before this, and the scripted demo, use the "classic" set with everything above.) */
 export const primitives = () => {
-  const recipes = Object.fromEntries(Object.values(RECIPES).filter((r) => !r.tech).map((r) => [r.id, r])), keep = new Set(['seeds', 'sapling', 'wheat', 'berries', 'rot']);
+  const recipes = Object.fromEntries(Object.values(RECIPES).filter((r) => !r.tech).map((r) => [r.id, r])), keep = new Set(['seeds', 'sapling', 'wheat', 'berries', 'rot', ...EM_ITEMS]);
   for (const r of Object.values(recipes)) { keep.add(r.out); for (const i in r.in) keep.add(i); }
   for (const g of GROUNDS) if (g.gives) keep.add(g.gives); for (const s of [...BLOCKS.filter((b) => b.natural), ...Object.values(MOBS)]) for (const i in s.drops) keep.add(i);
-  return { recipes, items: Object.fromEntries(Object.entries(ITEMS).filter(([i]) => keep.has(i))), blocks: BLOCKS.filter((b) => b.natural || keep.has(b.id) || ['air', 'shaft', 'grave', 'crop'].includes(b.id)) };
+  return { recipes, items: Object.fromEntries(Object.entries(ITEMS).filter(([i]) => keep.has(i))), blocks: BLOCKS.filter((b) => b.natural || keep.has(b.id) || ['air', 'shaft', 'grave', 'loose-pile', 'crop'].includes(b.id)) };
 };

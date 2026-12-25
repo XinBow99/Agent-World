@@ -11,7 +11,7 @@ export async function runResidents({ url, count, dir }) {
     const bot = new Bot((tool, args) => post('/api/act', { tool, args }, keys[name]), content, { name }), think = (t) => bot.do('status', { thought: t });
     for (;;) try {
       await think('先弄到工具'); await bot.obtain('stone_pickaxe', 1); await bot.obtain('stone_axe', 1); if (!keys[`${name}:house`]) { await think('該有個自己的家了'); await bot.house(); keys[`${name}:house`] = 1; fs.writeFileSync(file, JSON.stringify(keys)); await bot.do('say', { text: '我的房子蓋好了！' }); }
-      for (const t of DREAMS[i % DREAMS.length]) { await think(`想弄懂「${content.techs[t].zh}」`); await bot.learn(t); await bot.do('say', { text: `我學會${content.techs[t].zh}了` }); }
+      for (const t of DREAMS[i % DREAMS.length].filter((q) => content.techs[q])) { await think(`想弄懂「${content.techs[t].zh}」`); await bot.learn(t); await bot.do('say', { text: `我學會${content.techs[t].zh}了` }); }
       await think('四處走走'); await bot.surface(); await bot.wander(30); await bot.upkeep(); await bot.do('gather', { item: ['berries', 'wood', 'flower', 'stone'][Math.floor(Math.random() * 4)], count: 8 }); await bot.home(); await bot.do('rest');
     } catch (e) { console.error(name, e.message); await sleep(5000); }
   }));
