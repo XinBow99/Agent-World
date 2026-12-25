@@ -265,6 +265,8 @@ export const PLANETS = {
   titan: { id: 'titan', zh: '土衛六', w: 192, h: 96, air: false, cold: true, fuel: 50, sky: '#2a1a06', ground: ['dune', 'ash'], wall: 'rock', hills: 0.28, sea: 'methane_sea',
     ores: { oil_seep: 0.03, xeno_vein: 0.01, gold_vein: 0.012, ruins: 0.002, titanium_vein: 0.01 }, mobs: ['dune_worm'] },
 };
+/** What an action yields for a tick spent walking or waiting. Any other tick is work, which is what burns a machine's fuel and wears it. */
+export const EASE = 'ease';
 export const EXO_FUEL = 60;
 export const LAYERS = ['地表', '地下', '深層'];
 

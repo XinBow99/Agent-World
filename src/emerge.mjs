@@ -2,7 +2,7 @@
 // All state lives in nature.em, on agents or on tiles, so any older save can be loaded: each stage starts a few days
 // after the world first meets it and grows in gently. EMERGENCE=off pauses everything, which gives a control group.
 // Absent agents are never punished: ageing, rust and cravings count the days someone was active, not the calendar.
-import { DAY, EM_RECIPES } from './data.mjs';
+import { DAY, EASE, EM_RECIPES } from './data.mjs';
 import { hash } from './gen.mjs';
 import { GameError } from './law.mjs';
 const fail = (m) => { throw new GameError(m); }, clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
@@ -90,7 +90,7 @@ export const EmergeMixin = {
     const s = this.em('travel'); if (!s) return 1; const g = c.g, wild = g.built ? 0.6 : g.path ? 0.9 : g.water ? 1.2 : ['sand', 'swamp', 'snow', 'jungle_floor'].includes(g.id) ? 2.1 : 1.6;
     return (1 + s * (wild - 1)) * (1 + s * 0.5 * Math.min(1, this.load(a) / this.cap(a))) * (this.mountOf(a) ? 0.5 : 1);
   },
-  *stride(a, c) { a.pace = Math.min(4, (a.pace ?? 0) + this.pace(a, c)); while (a.pace >= 1) { a.pace--; yield; } this.tread(a, c); },
+  *stride(a, c) { a.pace = Math.min(4, (a.pace ?? 0) + this.pace(a, c)); while (a.pace >= 1) { a.pace--; yield EASE; } this.tread(a, c); },
   tread(a, c) {
     const e = this.nature.em; if (!this.em('travel') || a.planet !== 'earth' || a.layer) return; const k = this.key(a.planet, a.layer, c.i); if (e.paths[k]) { e.paths[k].t = this.tick; return; } if (!c.g.soil || c.bid || this.soil.has(k)) return;
     e.steps[k] = (e.steps[k] ?? 0) + 1; if (e.steps[k] < 12) return; delete e.steps[k]; e.paths[k] = { g: c.g.id, t: this.tick }; this.set(a.planet, a.layer, c.i, { g: 'dirt-path' }); this.discover(a, 'o:path', 3, '走的人多了，地上踩出一條小徑');

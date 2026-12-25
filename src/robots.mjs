@@ -7,10 +7,10 @@ import { hooks } from './word.mjs';
 import { GROWN } from './natives.mjs';
 const fail = (m) => { throw new GameError(m); }, bare = (o = {}) => Object.assign(Object.create(null), o);
 export const CAN = ['move_to', 'gather', 'hunt', 'store', 'take', 'plant', 'build', 'demolish', 'craft', 'attack', 'throw', 'change_layer', 'say', 'give', 'drop', 'carry', 'lock', 'wait'];
-const SEES = { food: '飽食 0–100，機器人永遠是 100', load: '背著幾件', cap: '背得動幾件', full: '快滿了', fuel: '還能動幾 tick', hp: '身體', x: '', y: '', post_x: '寫規則時站的位置', post_y: '', away: '離那裡幾格', night: '', hour: '0–23', day: '', ok: '上一件事做成了沒', heard: '20 tick 內聽到聲響', heard_x: '', heard_y: '', who: '看得到的、醒著的人、機器人和有主人的原住民裡最近的一個（自己人除外：主人、寫規則的人，和同一位玩家的手下），沒有就是 null', who_polity: '', who_dist: '', who_x: '', who_y: '', enemy: '同上，但只算和自己國家交戰的國家的人，沒有就是 null', enemy_dist: '', enemy_x: '', enemy_y: '', foe: '最近的怪物，例如 wolf#12，沒有就是 null', foe_dist: '', temp: '這裡幾度', humid: '濕度 0–1', fallen: '最近一個昏倒的生物', fallen_dist: '', holding: '正扛著誰' };
+const SEES = { food: '飽食 0–100，機器人永遠是 100', load: '背著幾件', cap: '背得動幾件', full: '快滿了', fuel: '還能做幾 tick 的事，走路和等待不算', hp: '身體', x: '', y: '', post_x: '寫規則時站的位置', post_y: '', away: '離那裡幾格', night: '', hour: '0–23', day: '', ok: '上一件事做成了沒', heard: '20 tick 內聽到聲響', heard_x: '', heard_y: '', who: '看得到的、醒著的人、機器人和有主人的原住民裡最近的一個（自己人除外：主人、寫規則的人，和同一位玩家的手下），沒有就是 null', who_polity: '', who_dist: '', who_x: '', who_y: '', enemy: '同上，但只算和自己國家交戰的國家的人，沒有就是 null', enemy_dist: '', enemy_x: '', enemy_y: '', foe: '最近的怪物，例如 wolf#12，沒有就是 null', foe_dist: '', temp: '這裡幾度', humid: '濕度 0–1', fallen: '最近一個昏倒的生物', fallen_dist: '', holding: '正扛著誰' };
 const SPARE = 40; // ms of every tick (250) that robots and natives may take together
-const CUT = '有更要緊的事', MAX_LINES = 12, EACH = 5; // the last is per player, so that one person cannot use up the server
-const cap = () => Number(process.env.MAX_ROBOTS || 60);
+const CUT = '有更要緊的事', MAX_LINES = 12, EACH = 10; // the last is per player, so that one person cannot use up the server
+const cap = () => Number(process.env.MAX_ROBOTS || 300); // a limit for the server
 
 const names = (n, out = []) => { if (!n || typeof n !== 'object') return out; if (n.k === 'var') out.push(n.path[0]); for (const v of [n.a, n.b, n.c, ...(n.args ?? [])]) names(v, out); return out; };
 const expr = (s) => { const bad = names(parse(s)).find((n) => !Object.hasOwn(SEES, n)); if (bad) fail(`機器人不知道什麼是 ${bad}。它感覺得到: ${Object.keys(SEES).join(', ')}，以及 inv("物品")`); return s; };
@@ -59,7 +59,7 @@ export const RobotMixin = {
     for (const k in lazy) Object.defineProperty(c, k, { get: lazy[k], enumerable: true }); return c;
   },
   think(r) {
-    if (!r.lines.length) return; r.lastActive = this.tick; if (!this.refuel(r)) { r.halt = '沒有燃料'; return; } r.halt = null; if (!r.native) r.fuel -= 1; r.polity = this.ownerOf(r)?.polity ?? null; const c = this.sense(r);
+    if (!r.lines.length) return; r.lastActive = this.tick; if (!this.refuel(r)) { r.halt = '沒有燃料'; return; } r.halt = null; r.polity = this.ownerOf(r)?.polity ?? null; const c = this.sense(r);
     for (let i = 0; i < r.lines.length; i++) {
       if ((r.rest[i] ?? 0) > this.tick) continue; const l = readLine(r.lines[i]); if (!this.safeEval(null, null, l.when, c)) continue;
       const done = (q) => { r.last = { ok: q.ok }; if (!q.ok && q.text !== CUT) r.rest[i] = this.tick + 100; const t = `${l.tool}：${q.ok || q.text === CUT ? '' : '✗ '}${String(q.text).slice(0, 140)}`; if (r.log.at(-1)?.text === t) r.log.at(-1).t = this.tick; else r.log.push({ t: this.tick, text: t }); if (r.log.length > 12) r.log.shift(); };
@@ -78,7 +78,7 @@ export const RobotMixin = {
     for (let k = 0; k < n; k++) { const r = all[(from + k) % n]; if (k % 8 === 7 && performance.now() - t0 > SPARE) { this.turn = (from + k) % n; break; }
       if (r.native) { this.tickNative(r); continue; }
       if (r.down) { if (r.act) this.stepAgent(r); continue; }
-      if (r.act) { this.alarm(r); r.fuel--; if (++r.work % 300 === 0) { r.hp--; if (r.hp <= 0) { this.scrap(r, '磨損'); continue; } } if (!this.refuel(r)) { r.halt = '沒有燃料'; r.act.abort = '沒有燃料'; } this.stepAgent(r); } else if ((this.tick + r.id) % 10 === 0) this.think(r);
+      if (r.act) { this.alarm(r); if (r.act.toil) { r.fuel--; if (++r.work % 300 === 0 && --r.hp <= 0) { this.scrap(r, '磨損'); continue; } } if (!this.refuel(r)) { r.halt = '沒有燃料'; r.act.abort = '沒有燃料'; } this.stepAgent(r); } else if ((this.tick + r.id) % 10 === 0) this.think(r);
     }
   },
   /** Quick hands get more done in the same time. */
@@ -106,11 +106,11 @@ export function robotTools({ def, S, N, fail, list }) {
     if (op === 'mend') return w.mend(a, r);
     if (op === 'allow') { if (!w.owns(a, r)) fail(`只有主人 ${w.ownerOf(r).name} 能決定誰可以改寫 ${r.name}`); if (!Array.isArray(who) || who.length > 20 || who.some((n) => n !== '*' && !w.byName(n))) fail('who 要是現有居民的名字，最多 20 個；["*"]=誰都可以'); r.trust = [...new Set(who)]; return r.trust.includes('*') ? `誰都可以改寫 ${r.name}` : r.trust.length ? `除了主人，${r.trust.join('、')} 也可以改寫 ${r.name}` : `只有主人可以改寫 ${r.name}`; }
     if (op === 'program') { w.program(a, r, rules ?? fail('需要 rules')); return `${r.name} 記住了 ${r.lines.length} 條規則，會以 (${a.x},${a.y}) 當作據點 (post)`; }
-    return `${r.name} (${r.x},${r.y}) 身體 ${Math.round(r.hp)}/${r.max} ${r.native ? `飽食 ${Math.round(r.food)}・${r.bond > 70 ? '信任你的主人' : r.bond > 35 ? '願意跟著主人' : '想離開了'}・${w.nativeLine(r)}・${r.age < GROWN ? '還沒長大' : `${Math.floor(r.age / 24)} 天大`}` : `燃料還能動 ${Math.max(0, r.fuel)} tick`}${r.halt ? `・停擺：${r.halt}` : ''}\n主人: ${w.ownerOf(r)?.name ?? '無主'}・能改寫的人: ${!w.ownerOf(r) || r.trust?.includes('*') ? '誰都可以' : ['主人', ...(r.trust ?? [])].join('、')}・最後寫規則的人: ${r.by}\n背著 ${w.load(r)}/${w.cap(r)}: ${list(r.inv)}\n規則:\n${r.lines.map((l) => `  ${l}`).join('\n') || '  （沒有）'}\n紀錄:\n${r.log.map((l) => `  [t${l.t}] ${l.text}`).join('\n') || '  （沒有）'}`;
+    return `${r.name} (${r.x},${r.y}) 身體 ${Math.round(r.hp)}/${r.max} ${r.native ? `飽食 ${Math.round(r.food)}・${r.bond > 70 ? '信任你的主人' : r.bond > 35 ? '願意跟著主人' : '想離開了'}・${w.nativeLine(r)}・${r.age < GROWN ? '還沒長大' : `${Math.floor(r.age / 24)} 天大`}` : `燃料還能做 ${Math.max(0, r.fuel)} tick 的事`}${r.halt ? `・停擺：${r.halt}` : ''}\n主人: ${w.ownerOf(r)?.name ?? '無主'}・能改寫的人: ${!w.ownerOf(r) || r.trust?.includes('*') ? '誰都可以' : ['主人', ...(r.trust ?? [])].join('、')}・最後寫規則的人: ${r.by}\n背著 ${w.load(r)}/${w.cap(r)}: ${list(r.inv)}\n規則:\n${r.lines.map((l) => `  ${l}`).join('\n') || '  （沒有）'}\n紀錄:\n${r.log.map((l) => `  [t${l.t}] ${l.text}`).join('\n') || '  （沒有）'}`;
   } });
 }
 export const ROBOT_GUIDE = `# 機器人
-身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。做了就會磨損，站在旁邊拿它身體的材料可以修 (op=mend)，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒。它打起來不會自己撤退，要它保命就把 hp 寫進條件，例如 hp > 20 && foe != null -> attack {"target":"=foe"}。
+身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。動手做事才耗燃料、才會磨損，走路、等待和站著看都不會，站在旁邊拿它身體的材料可以修 (op=mend)，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒，完全沒有燃料就動不了。它打起來不會自己撤退，要它保命就把 hp 寫進條件，例如 hp > 20 && foe != null -> attack {"target":"=foe"}。
 規則：每條寫成「條件 -> 動作 {參數}」，由上往下，做第一條成立的。做不成的那條會先跳過一陣子。做到一半不會停手，除非寫在更上面的 attack 或 throw 規則成立了。參數的字串以 = 開頭就會當場算出來。
   full -> store {"items":{"stone":200},"x":10,"y":12}
   heard -> move_to {"x":"=heard_x","y":"=heard_y"}
