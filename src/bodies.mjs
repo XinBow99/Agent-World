@@ -56,7 +56,7 @@ export const BodiesMixin = {
   tickBodies() { for (const c of [...Object.values(this.agents), ...this.robots(), ...this.mobs]) { if (c.down && c.hp > 0 && this.tick >= c.down) this.wake(c); if (c.hold) this.bring(c); } },
 
   // ---- locks. The key is a word: it can be told, sold, overheard or guessed
-  barred(a, p, l, i) { const m = this.metaAt(p, l, i); return !!m?.lock && a.codes?.[this.key(p, l, i)] !== m.lock && this.em('locks') > 0; },
+  barred(a, p, l, i) { const m = this.metaAt(p, l, i); return !!m?.lock && !(m.pub && a.polity === m.pub && this.em('commons') > 0) && a.codes?.[this.key(p, l, i)] !== m.lock && this.em('locks') > 0; },
   learnCode(a, p, l, i, code) { (a.codes ??= bare())[this.key(p, l, i)] = code; },
   /** Closed in: a sealed place whose every door is locked to this one. Tools may still open a way. */
   shut(a) { if (!this.em('locks')) return false; const r = this.room(a.planet, a.layer, a.x, a.y); return !!r && r.built > 0 && r.gates.every((i) => this.barred(a, a.planet, a.layer, i)); },

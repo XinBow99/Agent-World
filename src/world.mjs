@@ -16,6 +16,7 @@ import { BodiesMixin, STOUT } from './bodies.mjs';
 import { RobotMixin } from './robots.mjs';
 import { AirMixin } from './air.mjs';
 import { FlightMixin } from './flight.mjs';
+import { CommonsMixin } from './commons.mjs';
 const fail = (m) => { throw new GameError(m); };
 const bare = (o = {}) => Object.assign(Object.create(null), o);
 export const MACH = 20, GRID_R = 14;
@@ -107,7 +108,7 @@ export class World {
   }
   removeAgent(a, why) { // leave no dangling references: goods go to a grave, offices and offers are released
     if (a.act) this.finish(a, { ok: false, text: '已離開世界' }); for (const o of this.offers.filter((q) => q.by === a.name)) for (const k in o.give) this.invAdd(a.inv, k, o.give[k]); this.offers = this.offers.filter((q) => q.by !== a.name);
-    if (this.load(a)) this.dropPile(a.planet, a.layer, a.x, a.y, a.inv, a.name); const p = this.polityOf(a); if (p) this.expel(p, a, why); for (const q of Object.values(this.polities)) q.applicants = q.applicants.filter((n) => n !== a.name);
+    if (this.load(a)) this.dropPile(a.planet, a.layer, a.x, a.y, a.inv, a.name); const p = this.polityOf(a); if (p) this.expel(p, a, why); for (const q of Object.values(this.polities)) { q.applicants = q.applicants.filter((n) => n !== a.name); if (q.ledger) delete q.ledger[a.name]; }
     for (const c of Object.values(this.agents)) { if (c.coparent === a.name) c.coparent = null; if (c.parent === a.name) { c.parent = c.coparent ?? a.parent; c.coparent = null; } } this.event('life', `${a.name} 離開了這個世界（${why}）`, a, true); delete this.agents[a.name]; this.sent?.delete(a.name); (this.frame.gone ??= []).push(a.name);
   }
   /** MAX_AGENTS caps everyone alive in the world, sub-agents and sleepers included. Unset means no cap. */
@@ -141,7 +142,7 @@ export class World {
     const p = this.polityAt(a.planet, a.x, a.y), id = p?.id ?? null; if (a.losses?.length) this.findLosses(a);
     if ((a.inside ?? null) !== id) {
       const old = this.polities[a.inside]; if (old) this.lawFire(a, 'leave', {}, { polity_override: old });
-      a.inside = id; if (p) { this.notify(a, `你進入了 ${p.name} 的領土（法律 ${p.laws.length} 條，polity_info 可查）`); this.lawFire(a, 'enter'); }
+      a.inside = id; if (p) { this.notify(a, `你進入了 ${p.name} 的領土（法律 ${p.laws.length} 條${p.laws.length ? `：${p.laws.slice(0, 6).map((l) => `「${l.title}」`).join('')}` : ''}，polity_info 可查）`); this.lawFire(a, 'enter'); }
     }
   }
   hurt(a, n, why, from = null) {
@@ -213,8 +214,8 @@ export class World {
     const c = this.at(a.planet, a.layer, x, y), { b } = c; if (!c.bid) return {}; const k = this.key(a.planet, a.layer, c.i), meta = this.meta.get(k);
     if (b.hard >= 9999) fail(`${b.zh} 無法拆除`); if (!b.natural && !this.em('bodies') && this.held(a)) fail('你被關著，手邊沒有能拆牆的東西'); const pick = this.best(a, 'pick', (d) => d.tier * 100 + d.speed), t = b.cls === 'rock' ? pick : b.cls === 'wood' ? this.best(a, 'axe', (d) => d.speed) : null;
     if (b.tier > (pick?.tier ?? 0)) fail(`${b.zh} 需要 ${b.tier} 級以上的鎬（目前 ${pick?.tier ?? 0} 級）`);
-    const natural = !!b.natural, ev = natural || b.id === 'crop' ? 'gather' : 'demolish', items = Object.keys(this.dropsOf(b, meta)), own = !!meta && meta.owner === a.name, pos = { x: c.x, y };
-    const ctx = { item: items[0] ?? b.id, block: b.id, natural, owner: meta?.owner ?? null, own }; this.lawCheck(a, ev, ctx, pos);
+    const natural = !!b.natural, ev = natural || b.id === 'crop' ? 'gather' : 'demolish', items = Object.keys(this.dropsOf(b, meta)), own = this.ours(a, meta), pos = { x: c.x, y };
+    const ctx = { item: items[0] ?? b.id, block: b.id, natural, owner: this.whose(meta), own }; this.lawCheck(a, ev, ctx, pos);
     const nest = b.id === 'den-nest' && this.nestAt(a.planet, a.layer, c.i); if (nest) this.rouse(a, nest);
     const job = b.id === 'crop' ? 'farm' : 'gather', sk = this.em('skills'), lv = ((1 - sk) * (1 + Math.min(1, Math.sqrt(a.xp.gather ?? 0) / 40)) + (sk && sk * (1 + this.skill(a, job) / 100))); let ticks = Math.max(1, Math.round((b.hard * (nest ? nest.size : 1)) / ((t?.speed ?? 1) * lv * (a.energy <= 0 ? 0.5 : 1)))); if (this.em('stout') && this.stout(b)) yield* this.breach(a, c, Math.ceil(own ? ticks : ticks * (1 + (STOUT - 1) * this.em('stout')))); else while (ticks-- > 0) yield;
     const now = this.at(a.planet, a.layer, x, y); if (now.bid !== c.bid) return {}; this.wearTool(a, t); a.xp.gather = (a.xp.gather ?? 0) + 1; this.practise(a, job, natural ? 1 : 0.5);
@@ -314,7 +315,7 @@ export class World {
   outfit(a) { let armor = null; for (const k in a.inv) if ((this.items[k].armor ?? 0) > (armor?.armor ?? 0)) armor = this.items[k]; return [armor, this.power(a).w].map((d) => (d?.look ? d.id : null)); }
   viewAgent(n) { const a = this.byName(n) ?? fail('沒有這個 Agent'); return { name: a.name, bio: a.bio, inv: a.inv, techs: a.techs, insight: a.insight, notes: a.notes, deaths: a.deaths, born: a.born, home: a.home, thought: a.thought, offices: this.officesOf(a), inner: this.inner(a) }; }
   officesOf(a) { const p = this.polityOf(a); return p ? Object.values(p.offices).filter((o) => o.holders.includes(a.name)).map((o) => o.title) : []; }
-  viewPolities() { return Object.values(this.polities).map((p) => ({ id: p.id, name: p.name, color: p.color, charter: p.charter, admission: p.admission, claims: p.claims, laws: p.laws, offices: Object.values(p.offices), procedures: p.procedures, treasury: p.treasury, currency: p.currency && this.items[p.currency].zh, currency_id: p.currency, vars: p.vars, citizens: this.citizens(p).map((c) => c.name), proposals: p.proposals.map(({ proc, ...x }) => x), elections: p.elections, relations: Object.fromEntries(Object.entries(p.relations).map(([k, v]) => [this.polities[k]?.name ?? k, v])), revolt: p.revolt })); }
+  viewPolities() { return Object.values(this.polities).map((p) => ({ id: p.id, name: p.name, color: p.color, charter: p.charter, admission: p.admission, claims: p.claims, laws: p.laws, offices: Object.values(p.offices), procedures: p.procedures, treasury: this.vaultAt(p) ? this.purse(p) : p.treasury, vault: this.vaultAt(p) ? p.vault : null, ledger: p.ledger ?? {}, currency: p.currency && this.items[p.currency].zh, currency_id: p.currency, vars: p.vars, citizens: this.citizens(p).map((c) => c.name), proposals: p.proposals.map(({ proc, ...x }) => x), elections: p.elections, relations: Object.fromEntries(Object.entries(p.relations).map(([k, v]) => [this.polities[k]?.name ?? k, v])), revolt: p.revolt })); }
   viewExt() { return { standard: this.standard, review: this.reviewProc, items: this.submissions.slice(-60) }; }
   era() { let e = 0; const known = new Set(); for (const a of Object.values(this.agents)) for (const t of a.techs) { known.add(t); e = Math.max(e, this.techs[t]?.era ?? 0); } return { era: e, name: this.eraName(e), known: [...known], night: this.phys('night_from'), season: SEASONS[this.season()] ?? null, table: this.techTable() }; }
   /** Every technology this world has actually produced or proposed, with who did it first. Untouched built-in ideas are left out. */
@@ -349,8 +350,8 @@ export class World {
   }
   /** Goods whose definition an older save lost keep their name and place instead of breaking whoever carries them. */
   knowGoods() {
-    const bags = [...Object.values(this.agents).map((a) => a.inv), ...[...this.meta.values()].map((m) => m.inv), ...Object.values(this.polities).map((p) => p.treasury), ...this.offers.flatMap((o) => [o.give, o.want])];
+    const bags = [...Object.values(this.agents).map((a) => a.inv), ...[...this.meta.values()].map((m) => m.inv), ...Object.values(this.polities).flatMap((p) => [p.treasury, ...Object.values(p.ledger ?? {}).flatMap((l) => [l.owes, l.due])]), ...this.offers.flatMap((o) => [o.give, o.want])];
     for (const b of bags) for (const id in b ?? {}) if (!Object.hasOwn(this.items, id)) this.addItem({ id, zh: id, h: 0, e: 0, n: 0, v: 0, desc: '做法已經失傳的舊物' });
   }
 }
-Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, AirMixin, FlightMixin);
+Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, AirMixin, FlightMixin, CommonsMixin);

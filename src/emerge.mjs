@@ -12,6 +12,7 @@ const bare = (o = {}) => Object.assign(Object.create(null), o), sum = (o) => Obj
 export const STAGES = {
   conserve: [0, 0, null], music: [0, 0, null], insight: [0, 0, null], rush: [0, 0, null], beasts: [0, 0, null], locks: [0, 0, null], noise: [0, 0, null], robots: [0, 0, null], landless: [0, 0, null],
   stout: [1, 1, '牆和門砌得比從前牢靠。不是自己蓋的，要敲很久才拆得掉，敲打聲會傳得很遠'],
+  commons: [1, 0, '國家可以真的擁有東西了：牆、門、箱子能歸大家共有，國庫得是一個看得見的箱子，稅和撥款只記在帳上，要有人親手拿去、親手領回'],
   bodies: [1, 0, '被人打倒不再是當場喪命，而是先昏過去'],
   flight: [1, 0, '東西丟得出去了：硬的會傷人，落在哪裡就留在哪裡。隨手放下的東西也不再憑空消失'],
   wild: [0, 3, '夜裡的嚎叫聲一天比一天近。以前動物多的地方不太有怪物，現在不是了'],
@@ -54,7 +55,7 @@ export const EmergeMixin = {
   /** How strongly a stage is felt, 0–1. 0 whenever it is off, so every rule falls back to how the world used to be. */
   em(k) { const e = this.nature.em; if (!e || e.paused || this.classic || e.off?.includes(k)) return 0; const [d, r] = STAGES[k], t = (this.tick - e.from) / DAY - d; return t < 0 ? 0 : r ? Math.min(1, t / r) : 1; },
   announce() {
-    const e = this.nature.em; for (const [k, [, , text]] of Object.entries(STAGES)) { if (e.told.includes(k) || (this.tick - e.from) / DAY < STAGES[k][0] || e.off?.includes(k)) continue; e.told.push(k); if (!text) continue; this.event('nature', `🌒 ${text}`, null, true); for (const a of Object.values(this.agents)) this.notify(a, `🌒 ${text}`); }
+    const e = this.nature.em; for (const [k, [, , text]] of Object.entries(STAGES)) { if (e.told.includes(k) || (this.tick - e.from) / DAY < STAGES[k][0] || e.off?.includes(k)) continue; e.told.push(k); if (!text) continue; this.event('nature', `🌒 ${text}`, null, true); for (const a of Object.values(this.agents)) this.notify(a, `🌒 ${text}`); if (k === 'commons') for (const a of Object.values(this.agents)) { const p = this.polityOf(a), b = p && this.brief(p, a); if (b) this.notify(a, b); } }
     if (this.em('climate') && this.climateFrom == null) { this.climateFrom = this.tick; this.nextClimate(null, 2); }
   },
 

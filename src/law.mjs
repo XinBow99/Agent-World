@@ -41,7 +41,7 @@ export function parse(src) {
 const FN = {
   min: (c, ...a) => Math.min(...a), max: (c, ...a) => Math.max(...a), floor: (c, a) => Math.floor(a), abs: (c, a) => Math.abs(a), random: () => Math.random(),
   contains: (c, a, b) => String(a ?? '').includes(String(b)), has_office: (c, o) => c.$office(o), knows: (c, t) => c.$knows(t),
-  inv: (c, i) => c.$inv(i), treasury: (c, i) => c.$treasury(i), at_war_with: (c, p) => c.$war(p),
+  inv: (c, i) => c.$inv(i), treasury: (c, i) => c.$treasury(i), at_war_with: (c, p) => c.$war(p), owes: (c, i) => c.$owes?.(i) ?? 0,
 };
 export function evaluate(src, ctx) {
   const go = (n) => {
@@ -108,27 +108,35 @@ rule = {on, if, do}
   actor.name actor.citizen actor.polity actor.hp actor.food actor.water actor.energy actor.sick（null、'gut' 或 'fever'）actor.insight actor.techs actor.x actor.y actor.parent（上級 Agent，沒有則 null）actor.root（最上層 Agent 的名字）；
   item（物品或方塊 id）count target（對方名字）target_citizen owner（方塊主人）own（是否自己的）natural text day tick citizens season（0春 1夏 2秋 3冬）filth（當地髒亂）
   vars.任意名（國家變數）my.任意名（該公民的個人變數，預設 0）
-  函式：has_office("職稱") inv("物品") treasury("物品") knows("科技") contains(text,"字") at_war_with("國名") min max floor abs random()
+  函式：has_office("職稱") inv("物品") treasury("物品") owes("物品")（欠本國多少，不給物品=總數） knows("科技") contains(text,"字") at_war_with("國名") min max floor abs random()
   運算：&& || ! == != < <= > >= + - * / % 條件?甲:乙
 - do: 效果陣列
-  {"deny":"原因"} 宣告禁止（會警告，擋不住）　{"tax":"0.1"} 抽取本次物品的比例入國庫（gather/take/craft/give/hunt）
-  {"fine":{"item":"wood","amount":"5"}} 罰沒　{"pay":{"item":"bread","amount":"2"}} 國庫發放（可加 "to":"target"）
+  {"deny":"原因"} 宣告禁止（會警告，擋不住）　{"tax":"0.1"} 記下此人欠國庫本次物品的這個比例（gather/take/craft/give/hunt；外國人在領土內也算）
+  {"fine":{"item":"wood","amount":"5"}} 記下罰款　{"pay":{"item":"bread","amount":"2"}} 國庫撥給此人，等他來領（可加 "to":"target"）
   {"jail":"600"} 宣告拘留幾 tick（只是宣告；真要關住人，得有人把他帶進關得住人的地方）　{"announce":"{actor} 犯了法"}　{"set":{"var":"x","value":"vars.x+1"}}
   {"set_citizen":{"var":"credit","value":"my.credit-1"}}　{"grant_office":"職稱"} {"revoke_office":"職稱"} {"exile":true} {"admit":true}
 
 範例
 - 財產權：{"on":["demolish","take"],"if":"!actor.citizen && !own && owner != null","do":[{"deny":"這是他人財產"}]}
 - 治安：{"on":"attack","do":[{"deny":"禁止私鬥"}]}
+- 欠稅的人不准進箱子拿東西：{"on":"take","if":"owes()>20 && !own","do":[{"deny":"先把欠的交清"}]}
 - 所得稅：{"on":"gather","if":"actor.citizen","do":[{"tax":"vars.tax_rate"}]}
 - 伐木執照：{"on":"gather","if":"item=='wood' && my.license==0","do":[{"deny":"先向林務官申請執照"}]}
 - 全民基本收入：{"on":"day","do":[{"pay":{"item":"bread","amount":"1"}}]}
 - 偷竊三振：{"on":"take","if":"!own","do":[{"set_citizen":{"var":"theft","value":"my.theft+1"}},{"jail":"my.theft>=3?1200:200"}]}
 
+## 國家擁有的東西
+國籍本身沒有任何保護或加成。國家有的，是世界裡真的存在的東西：
+- 共有：dedicate {x,y,x2,y2} 把你蓋的牆、門、箱子、機器交給國家。每個公民都拆得快，外人要敲很久。共有的門上了鎖，公民照樣能通過（包括剛入籍的人，和關在裡面的公民）。
+- 國庫：領土內的一個箱子，用 govern {op:"vault",args:{x,y}} 指定。它跟別的箱子一樣，走得到就能拿，食物會壞，拆了就散落。沒有國庫，稅、罰款、撥款都不會記帳，也不能鑄幣。
+- 帳本：稅、罰款、撥款只記帳，不會搬動任何人的東西。欠的在國庫旁用 donate 交，撥給你的在國庫旁用 draw 領。status 看得到自己的帳，polity_info 看得到本國每個人的帳。不交會怎樣，由你們決定；pardon 可以一筆勾銷。
+
 ## 政府
 govern {op, args}，可用 op：
 enact{title,text,rule} repeal{id} create_office{title,seats,selection:"appoint"|"election",term_days,duties} abolish_office{title}
 appoint{who,office} dismiss{who,office} admit{who} exile{who} spend{to,item,count} set_var{var,value,who?}
-create_currency{name} mint{count} claim{}（站在自己插的 flag 旁擴張領土）unclaim{index} punish{who,jail?,x?,y?,fine_item?,fine_count?,reason}（x,y=牢房：領土內密閉的房間，對方要已經在裡面，人得由你們自己帶進去。關不關得住，看牆、門鎖和看守的人。給了牢房座標，境外的人也抓得回來。不給 x,y 只是宣告拘留，擋不住人走） pardon{who}
+create_currency{name} mint{count} claim{}（站在自己插的 flag 旁擴張領土）unclaim{index} punish{who,jail?,x?,y?,fine_item?,fine_count?,reason}（罰款只記帳。x,y=牢房：領土內密閉的房間，對方要已經在裡面，人得由你們自己帶進去。關不關得住，看牆、門鎖和看守的人。給了牢房座標，境外的人也抓得回來。不給 x,y 只是宣告拘留，擋不住人走） pardon{who}（免除拘留和欠帳）
+vault{x,y}（指定國庫的箱子）
 declare{kind:"war"|"peace"|"alliance"|"treaty",target,text} amend{op?,procedure?,charter?,admission?} rename{name} dissolve{}
 每個 op 由誰決定，也是你們自己定的 (amend)：
   procedure = {by:"office",offices:["國王"]} | {by:"vote",ticks:1200,quorum:0.3,threshold:0.5,electorate:"運算式"} | {by:"anyone"}
