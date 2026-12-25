@@ -268,6 +268,29 @@ export const PLANETS = {
 /** What an action yields for a tick spent walking or waiting. Any other tick is work, which is what burns a machine's fuel and wears it. */
 export const EASE = 'ease';
 export const EXO_FUEL = 60;
+
+/** The rest of the home sun's family, as it really is. Codes say nothing about them: residents find and name them.
+ *  r: distance from the sun, host: what it circles, key: whose angle it shares, lum: how bright from here, size and g: against Earth's. gas: nothing to stand on. */
+const sol = (o) => ({ w: 160, h: 80, air: false, cold: true, sky: '#0a0a12', ground: ['regolith', 'ash'], wall: 'rock', hills: 0.3, ...o }), icy = (o) => sol({ ground: ['ice_plain', 'snow'], wall: 'ice_block', temp: -90, ...o });
+export const SOL = Object.fromEntries([
+  sol({ id: 'sol-k7', r: 0.39, lum: 0.05, size: 0.5, g: 0.38, fuel: 30, cold: false, temp: 0, swing: 110, ores: { iron_vein: 0.03, titanium_vein: 0.01, gold_vein: 0.006, crystal_cluster: 0.004 } }), // Mercury
+  sol({ id: 'sol-d2', r: 0.72, lum: 6, size: 1, g: 0.9, fuel: 22, w: 256, h: 128, cold: false, temp: 150, sky: '#4a3408', ground: ['ash', 'dune'], ores: { bauxite_vein: 0.02, uranium_vein: 0.01, 'obsidian-flow': 0.012, crystal_cluster: 0.006 } }), // Venus
+  sol({ id: 'sol-h9', r: 1.52, host: 'mars', lum: 1e-5, size: 0.02, g: 0.02, fuel: 22, w: 96, h: 48, temp: -40, ores: { iron_vein: 0.02, bauxite_vein: 0.02 } }), sol({ id: 'sol-w3', r: 1.52, host: 'mars', lum: 6e-6, size: 0.015, g: 0.02, fuel: 22, w: 80, h: 48, temp: -40, ores: { titanium_vein: 0.02, iron_vein: 0.01 } }), // Phobos, Deimos
+  sol({ id: 'sol-r5', r: 2.77, lum: 0.001, size: 0.12, g: 0.03, fuel: 28, w: 96, h: 48, temp: -70, ores: { ice_block: 0.03, iron_vein: 0.02, gold_vein: 0.015, titanium_vein: 0.015 } }), // Ceres
+  sol({ id: 'sol-b1', r: 5.2, key: 'europa', lum: 3, size: 4, g: 2.5, fuel: 45, gas: true, ores: {} }), // Jupiter
+  sol({ id: 'sol-n8', r: 5.2, host: 'sol-b1', lum: 0.004, size: 0.4, g: 0.18, fuel: 42, sky: '#1c1404', ground: ['ash', 'dune'], sea: 'lava', temp: -20, ores: { 'obsidian-flow': 0.02, uranium_vein: 0.012, gold_vein: 0.012, iron_vein: 0.01 } }), // Io
+  icy({ id: 'sol-t6', r: 5.2, host: 'sol-b1', lum: 0.006, size: 0.45, g: 0.15, fuel: 40, w: 224, h: 112, ores: { iron_vein: 0.015, crystal_cluster: 0.012, helium3_pocket: 0.008 } }), icy({ id: 'sol-f4', r: 5.2, host: 'sol-b1', lum: 0.003, size: 0.42, g: 0.13, fuel: 38, w: 208, h: 104, ground: ['regolith', 'ice_plain'], ores: { ruins: 0.002, titanium_vein: 0.012, ice_block: 0.02 } }), // Ganymede, Callisto
+  sol({ id: 'sol-x2', r: 9.5, key: 'titan', lum: 0.8, size: 3.5, g: 1.1, fuel: 50, gas: true, ring: true, ores: {} }), // Saturn
+  ...[['sol-c8', 0.0004, 0.05, 0.01, 96], ['sol-m1', 0.0008, 0.07, 0.01, 96, { sea: 'water', temp: -40, ores: { crystal_cluster: 0.02, xeno_vein: 0.008, ice_block: 0.02 } }], ['sol-j5', 0.001, 0.09, 0.015, 112], ['sol-v7', 0.0009, 0.1, 0.02, 112], ['sol-e3', 0.0015, 0.13, 0.03, 128], ['sol-p9', 0.0009, 0.13, 0.02, 128, { ground: ['ash', 'snow'] }]].map(([id, lum, size, g, w, o]) => icy({ id, r: 9.5, host: 'sol-x2', lum, size, g, fuel: 50, w, h: Math.max(48, w / 2), temp: -110, ores: { ice_block: 0.03, helium3_pocket: 0.008, crystal_cluster: 0.008 }, ...o })), // Mimas, Enceladus, Tethys, Dione, Rhea, Iapetus
+  sol({ id: 'sol-g6', r: 19.2, lum: 0.008, size: 2, g: 0.9, fuel: 58, gas: true, ores: {} }), // Uranus
+  ...[['sol-a4', 1e-5, 0.04, 80], ['sol-y1', 4e-5, 0.09, 112], ['sol-s8', 3e-5, 0.09, 112], ['sol-q5', 5e-5, 0.12, 128], ['sol-l2', 5e-5, 0.12, 128]].map(([id, lum, size, w]) => icy({ id, r: 19.2, host: 'sol-g6', lum, size, g: 0.03, fuel: 58, w, h: Math.max(48, w / 2), temp: -130, ores: { ice_block: 0.03, helium3_pocket: 0.014, titanium_vein: 0.008 } })), // Miranda, Ariel, Umbriel, Titania, Oberon
+  sol({ id: 'sol-z3', r: 30, lum: 0.0008, size: 2, g: 1.1, fuel: 62, gas: true, ores: {} }), icy({ id: 'sol-u7', r: 30, host: 'sol-z3', lum: 6e-5, size: 0.21, g: 0.08, fuel: 60, w: 144, h: 72, temp: -140, ores: { xeno_vein: 0.014, helium3_pocket: 0.014, ice_block: 0.02 } }), // Neptune, Triton
+  icy({ id: 'sol-o9', r: 39.5, lum: 6e-6, size: 0.19, g: 0.06, fuel: 60, w: 128, h: 64, temp: -145, ores: { xeno_vein: 0.012, crystal_cluster: 0.012, ice_block: 0.02 } }), icy({ id: 'sol-k1', r: 39.5, host: 'sol-o9', lum: 1.5e-6, size: 0.1, g: 0.03, fuel: 60, w: 96, h: 48, temp: -145, ores: { ice_block: 0.03, ruins: 0.004 } }), // Pluto, Charon
+  icy({ id: 'sol-w6', r: 43, lum: 3e-6, size: 0.12, g: 0.04, fuel: 62, w: 112, h: 56, temp: -148, ores: { crystal_cluster: 0.025, ice_block: 0.02 } }), icy({ id: 'sol-h2', r: 45.5, lum: 3e-6, size: 0.11, g: 0.05, fuel: 63, w: 96, h: 48, temp: -148, ores: { oil_seep: 0.02, ice_block: 0.02 } }), icy({ id: 'sol-t1', r: 67.8, lum: 1e-6, size: 0.18, g: 0.08, fuel: 66, w: 128, h: 64, temp: -150, ores: { xeno_vein: 0.022, uranium_vein: 0.012, ruins: 0.004 } }), // Haumea, Makemake, Eris
+  icy({ id: 'sol-c5', comet: [9, 0.93, 40], r: 9, lum: 0.3, size: 0.3, g: 0.01, fuel: 35, w: 80, h: 48, temp: -60, ores: { ice_block: 0.04, xeno_vein: 0.02 } }), // a comet, back every 40 days
+].map((d) => [d.id, { zh: d.id, ...d }]));
+/** The same facts for the five that were always here. */
+export const SOL_OLD = { earth: { r: 1, lum: 1, size: 1, g: 1 }, moon: { r: 1, host: 'earth', lum: 9, size: 0.3, g: 0.17 }, mars: { r: 1.52, lum: 1, size: 0.6, g: 0.38 }, europa: { r: 5.2, host: 'sol-b1', key: 'europa', lum: 0.004, size: 0.35, g: 0.13 }, titan: { r: 9.5, host: 'sol-x2', key: 'titan', lum: 0.002, size: 0.45, g: 0.14 } };
 export const LAYERS = ['地表', '地下', '深層'];
 
 export const MOBS = {

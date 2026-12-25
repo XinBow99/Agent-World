@@ -1,5 +1,5 @@
 // Deterministic world generation. Same seed => same planet, so saves only store what agents changed.
-import { GROUNDS, BLOCKS, BIOMES, PLANETS, EXO_FUEL } from './data.mjs';
+import { GROUNDS, BLOCKS, BIOMES, PLANETS, SOL, EXO_FUEL } from './data.mjs';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -32,17 +32,22 @@ export function exoDef(id, seed) {
   const cap = (s) => s[0].toUpperCase() + s.slice(1), word = (n) => cap(Array.from({ length: n }, () => pick(SYL)).join(''));
   const life = r() < 0.6, air = r() < 0.3, name = word(2 + Math.floor(r() * 2));
   const grounds = life ? ['alien_grass', 'alien_moss', 'dune'] : ['ash', 'mars_soil', 'regolith', 'ice_plain', 'dune'];
-  const a = pick(grounds), exotic = `exo_${id.slice(4)}_mineral`, hue = Math.floor(r() * 360);
+  const a = pick(grounds), exotic = `exo_${id.slice(4).replace('-', '_')}_mineral`, gas = /-\d+-/.test(id) && hash(`${seed}:gas:${id}`) % 10 < 3, hue = Math.floor(r() * 360);
   const ores = { [`${exotic}_vein`]: 0.008, xeno_vein: 0.008 + r() * 0.012, ruins: r() * 0.004 };
   for (const o of ['gold_vein', 'titanium_vein', 'crystal_cluster', 'helium3_pocket', 'uranium_vein', 'oil_seep']) if (r() < 0.55) ores[o] = 0.004 + r() * 0.025;
   return {
-    id, zh: `系外行星 ${name}`, w: 192, h: 96, air, cold: r() < 0.5, life, fuel: EXO_FUEL, sky: `hsl(${hue} 40% 8%)`, exo: true, wall: 'rock', hills: 0.2 + r() * 0.2,
+    id, zh: `系外行星 ${name}`, w: 192, h: 96, air, cold: r() < 0.5, life, fuel: EXO_FUEL, sky: `hsl(${hue} 40% 8%)`, exo: true, ...(gas && { gas }), wall: 'rock', hills: 0.2 + r() * 0.2,
     ground: [a, pick(grounds)], sea: r() < 0.5 ? pick(['water', 'methane_sea']) : null, ores, mobs: life ? ['xenobeast', 'grazer'] : null,
     // Every star has one mineral that exists nowhere else, with its own physical properties: raw material for inventions.
     exotic: { id: exotic, zh: `${name}晶`, h: 5 + Math.floor(r() * 9), e: Math.floor(r() * 45), n: r() < 0.2 ? Math.floor(r() * 50) : 0, v: Math.floor(r() * 25), color: `hsl(${hue} 80% 60%)` },
   };
 }
-export const planetDef = (id, seed) => PLANETS[id] ?? (/^exo-[1-9]\d{0,5}$/.test(id) ? exoDef(id, seed) : null);
+export const mix = (n, s) => { let h = Math.imul(n + Math.imul(s, 0x27d4eb2d) + 0x5bd1e995, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+/** How many worlds circle a star, 1–8. The first shares the star's own code; the others add -2, -3... */
+export const worldsOf = (n, seed) => 1 + Math.floor(mix(n, seed + 606) * 8);
+export const exoAt = (id, seed) => { const m = /^exo-([1-9]\d{0,5})(?:-([2-8]))?$/.exec(id); if (!m) return null; const n = Number(m[1]), k = Number(m[2] ?? 1); return k <= worldsOf(n, seed) ? { n, k } : null; };
+const own = (o, id) => (Object.hasOwn(o, id) ? o[id] : null);
+export const planetDef = (id, seed) => own(PLANETS, id) ?? own(SOL, id) ?? (exoAt(id, seed) ? exoDef(id, seed) : null);
 
 /** @returns {{def, w, h, layers: {ground:Uint8Array, block:Uint16Array, biome:Uint8Array}[]}} */
 export function generate(def, seed, blockIndex) {
@@ -78,7 +83,7 @@ export function generate(def, seed, blockIndex) {
       else { bi = 'grassland'; g = 'grass'; b = u < 0.025 ? 'oak' : u < 0.17 ? 'tall_grass' : u < 0.185 ? 'berry_bush' : u < 0.215 ? 'flower' : u < 0.235 ? 'pebbles' : 0; }
       L.ground[i] = G[g]; L.biome[i] = BI[bi]; L.block[i] = typeof b === 'string' ? bk(b) : b;
     } else {
-      warm[i] = (def.cold ? -14 : 16) - 10 * Math.abs(y / h - 0.5) * 2 - 6 * Math.max(0, e); wet[i] = def.air ? Math.max(0.03, Math.min(0.85, 0.42 + m * 2)) : 0;
+      warm[i] = (def.temp ?? (def.cold ? -14 : 16)) - 10 * Math.abs(y / h - 0.5) * 2 - 6 * Math.max(0, e); wet[i] = def.air ? Math.max(0.03, Math.min(0.85, 0.42 + m * 2)) : 0;
       const sea = def.sea && e < -0.13, hill = e > 0.5 - def.hills - 0.12;
       L.biome[i] = BI[sea ? 'alien_sea' : hill ? 'highland' : 'lowland']; L.ground[i] = sea ? G[def.sea] : G[def.ground[m > 0.03 ? 1 : 0]];
       if (!sea) {

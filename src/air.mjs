@@ -22,7 +22,7 @@ export const AirMixin = {
       const d = this.depth(p, l, y), kind = this.harsh(p, l, y);
       if (kind === 'ice') mean -= 12 + Math.min(35, d); else if (kind === 'heat') mean += 6 + 0.5 * Math.min(20, d); else if (kind === 'drought') { mean += 3; w -= 0.4; } else if (kind === 'rain') { mean -= 3; w += 0.4; } else if (kind === 'veil') mean -= 10; else if (this.glacial(p)) mean -= 8 * lat;
       if (this.hazardAt(p, l, x, y, 'blizzard')) mean -= 12; if (this.hazardAt(p, l, x, y, 'drought')) w -= 0.3; if (this.hazardAt(p, l, x, y, 'storm')) w += 0.3;
-      if (P.def.air) swing = this.isNight() ? -4 - 6 * (1 - clamp(w)) : 4 * (1 - clamp(w)); // dry air holds no warmth
+      if (P.def.air) swing = this.isNight() ? -4 - 6 * (1 - clamp(w)) : 4 * (1 - clamp(w)); /* dry air holds no warmth */ else if (P.def.swing) swing = this.isNight() ? -P.def.swing : P.def.swing;
     }
     const v = { t: mean + swing, mean, w: clamp(w) }; this.airMemo.set(k, v); return v;
   },

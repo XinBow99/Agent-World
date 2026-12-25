@@ -1,5 +1,5 @@
 // The authoritative simulation. Single writer, no I/O: main.mjs feeds it commands and ships out frames.
-import { GROUNDS, BLOCKS, BIOMES, ITEMS, RECIPES, TECHS, PLANETS, MOBS, DAY, NIGHT_FROM, LAYERS, ERAS, PHYSICS, CLASSIC_PHYSICS, EASE, primitives } from './data.mjs';
+import { GROUNDS, BLOCKS, BIOMES, ITEMS, RECIPES, TECHS, PLANETS, SOL, MOBS, DAY, NIGHT_FROM, LAYERS, ERAS, PHYSICS, CLASSIC_PHYSICS, EASE, primitives } from './data.mjs';
 import { generate, planetDef, hash, G, BK } from './gen.mjs';
 import { GameError } from './law.mjs';
 import { PolityMixin } from './polity.mjs';
@@ -46,7 +46,7 @@ export class World {
   phys(k) { return this.physics[k] ?? this.defaultPhys(k); }
   defaultPhys(k) { return (this.classic ? CLASSIC_PHYSICS[k] : undefined) ?? PHYSICS[k][1]; }
   eraName(n) { return this.eras[n] ?? `第${n}紀元`; }
-  defOf(id) { const d = planetDef(id, this.seed) ?? this.customPlanets[id]; const own = d?.exo && this.nature?.sky?.[id]?.name; return d ? { ...d, ...this.planetPatch[id], ...(own && { zh: own }) } : fail(this.em('cosmos') ? `沒有人知道 ${id} 是什麼` : `沒有星球 ${id}；可去: ${[...Object.keys(PLANETS), ...Object.keys(this.customPlanets)].join(', ')}, exo-<任意數字>`); }
+  defOf(id) { const d = planetDef(id, this.seed) ?? this.customPlanets[id]; if (d) { const q = this.planetPatch[id], zh = this.nature?.sky?.[id]?.name ?? q?.zh ?? ((d.exo || SOL[id]) && !this.customPlanets[id] && this.em('cosmos') ? `無名的世界 ${id}` : d.zh); return { ...d, ...q, zh }; } return fail(this.em('cosmos') ? `沒有人知道 ${id} 是什麼` : `沒有星球 ${id}；可去: ${[...Object.keys(PLANETS), ...Object.keys(this.customPlanets)].join(', ')}, exo-<任意數字>`); }
   planet(id) { // generated on first arrival
     let p = this.planets.get(id); if (p) return p; const def = this.defOf(id);
     if (def.exotic) { const x = def.exotic; this.addItem({ id: x.id, zh: x.zh, h: x.h, e: x.e, n: x.n, v: x.v }); this.addBlock({ id: `${x.id}_vein`, zh: `${x.zh}礦`, ch: '?', color: x.color, solid: true, natural: true, hard: 26, tier: 4, cls: 'rock', shape: 'ore', rock: true, drops: { [x.id]: [1, 3] } }); }
