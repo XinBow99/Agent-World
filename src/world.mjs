@@ -1,5 +1,5 @@
 // The authoritative simulation. Single writer, no I/O: main.mjs feeds it commands and ships out frames.
-import { GROUNDS, BLOCKS, BIOMES, ITEMS, RECIPES, TECHS, PLANETS, MOBS, DAY, NIGHT_FROM, LAYERS, ERAS, PHYSICS, CLASSIC_PHYSICS, primitives } from './data.mjs';
+import { GROUNDS, BLOCKS, BIOMES, ITEMS, RECIPES, TECHS, PLANETS, MOBS, DAY, NIGHT_FROM, LAYERS, ERAS, PHYSICS, CLASSIC_PHYSICS, EASE, primitives } from './data.mjs';
 import { generate, planetDef, hash, G, BK } from './gen.mjs';
 import { GameError } from './law.mjs';
 import { PolityMixin } from './polity.mjs';
@@ -205,7 +205,7 @@ export class World {
         const x = i % W, y = Math.floor(i / W); let c = this.at(a.planet, a.layer, x, y);
         if (c.b.solid) { if (!c.b.natural) { ok = false; break; } yield* this.harvest(a, x, y); c = this.at(a.planet, a.layer, x, y); if (c.b.solid) { ok = false; break; } }
         if (c.g.water && !c.bid && !this.fordable(a, c.i)) { ok = false; break; }
-        a.x = x; a.y = y; this.visit(a); if (a.hold) this.bring(a); if (this.em('travel') || a.hold) yield* this.stride(a, c); else yield;
+        a.x = x; a.y = y; this.visit(a); if (a.hold) this.bring(a); if (this.em('travel') || a.hold) yield* this.stride(a, c); else yield EASE;
       } if (ok) return true;
     } return false;
   }
@@ -238,7 +238,7 @@ export class World {
   finish(a, res) { const { done } = a.act; const was = a.act.name; a.act = null; a.doing = null; a.last = res; a.lastActive = this.tick; this.afterAct(a, was, res); done(res); }
   stepAgent(a) {
     a.lastActive = this.tick; const act = a.act;
-    try { if (act.abort) return this.finish(a, { ok: false, text: act.abort }); const r = act.gen.next(); if (act.abort) return this.finish(a, { ok: false, text: act.abort }); if (r.done) this.finish(a, { ok: true, ...(typeof r.value === 'string' ? { text: r.value } : r.value) }); }
+    try { if (act.abort) return this.finish(a, { ok: false, text: act.abort }); const r = act.gen.next(); if (act.abort) return this.finish(a, { ok: false, text: act.abort }); act.toil = r.value !== EASE; if (r.done) this.finish(a, { ok: true, ...(typeof r.value === 'string' ? { text: r.value } : r.value) }); }
     catch (e) { if (!(e instanceof GameError)) console.error(e); this.finish(a, { ok: false, text: e instanceof GameError ? e.message : `內部錯誤: ${e.message}` }); }
   }
   metabolize(a) { // only while acting: a thinking agent is never punished for thinking

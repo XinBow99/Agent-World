@@ -1,7 +1,7 @@
 // Everything an agent can do. One table drives MCP, REST, docs and validation.
 //   now: (world, agent, args) => result        instant
 //   act: function* (world, agent, args)        takes game time, one yield per tick
-import { GROUNDS, TECHS, ITEMS, MOBS, LAYERS, PLANETS, DAY, BIOMES } from './data.mjs';
+import { GROUNDS, TECHS, ITEMS, MOBS, LAYERS, PLANETS, DAY, BIOMES, EASE } from './data.mjs';
 import { GameError, LAW_GUIDE } from './law.mjs';
 import { OPS } from './polity.mjs';
 import { EXT_GUIDE } from './ext.mjs';
@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 const fail = (m) => { throw new GameError(m); };
 const S = (d, o = {}) => ({ type: 'string', description: d, ...o }), N = (d, o = {}) => ({ type: 'integer', description: d, ...o }), Bo = (d) => ({ type: 'boolean', description: d }), O = (d) => ({ type: 'object', description: d });
 const list = (o) => Object.entries(o).map(([k, v]) => `${k}×${v}`).join(' ') || '（空）';
-const wait = function* (n) { while (n-- > 0) yield; };
+const wait = function* (n) { while (n-- > 0) yield; }, idle = function* (n) { while (n-- > 0) yield EASE; };
 const AS = S('（選填）以你的哪個 sub agent 身分執行；省略=你自己。不同身分可以同時行動');
 const T = {}, THOUGHT = S('（選填）你此刻的想法，會顯示給觀眾看');
 const def = (name, desc, props, required, impl) => (T[name] = { name, desc, props: { ...props, thought: THOUGHT, as: AS }, required, ...impl });
@@ -124,11 +124,11 @@ def('demolish', '拆除或挖除指定座標的方塊（拆別人的東西做得
 def('change_layer', '往下挖到地下／深層，或往上回到地表。原地若無豎井會自動挖一座', { direction: S('方向', { enum: ['down', 'up'] }) }, ['direction'], { act: function* (w, a, { direction }) {
   if (w.held(a)) fail('你被關著，挖不了洞'); const to = a.layer + (direction === 'down' ? 1 : -1); if (to < 0) fail('已在地表（要離開星球請用 launch）'); if (to > 2) fail('已是最深層'); const here = w.at(a.planet, a.layer, a.x, a.y);
   if (here.b.id !== 'shaft' || w.at(a.planet, to, a.x, a.y).b.id !== 'shaft') { const pick = w.best(a, 'pick', (d) => d.tier) ?? fail('需要鎬才能挖豎井'); if (to === 2 && pick.tier < 2) fail('挖到深層需要 2 級鎬'); if (here.g.water || here.g.built || (here.bid && !here.b.natural && here.b.id !== 'shaft')) fail('這格不能挖豎井，換一個自然地面'); const t = w.at(a.planet, to, a.x, a.y); if (t.g.solid || t.g.water || (t.bid && !t.b.natural && t.b.id !== 'shaft')) fail('另一端被水、熔岩或建築擋住，換個位置'); w.lawCheck(a, 'gather', { item: 'stone', block: 'shaft', natural: true }); yield* wait(Math.round(40 / pick.speed)); w.set(a.planet, a.layer, here.i, { b: 'shaft' }); w.set(a.planet, to, here.i, { b: 'shaft' }); }
-  yield* wait(3); a.layer = to; w.visit(a); return `來到${LAYERS[to]}`;
+  yield* idle(3); a.layer = to; w.visit(a); return `來到${LAYERS[to]}`;
 } });
 def('hunt', '狩獵附近生物直到倒下或你重傷。kind 省略則找最近的非敵對動物', { kind: S(`生物: ${Object.keys(MOBS).join(', ')}`) }, [], { act: function* (w, a, { kind }) {
   const P = w.planet(a.planet); let m, idle = 0; const pick = () => w.mobs.filter((q) => q.hp > 0 && !q.owner && q.planet === a.planet && q.layer === a.layer && (kind ? q.kind === kind : !w.species[q.kind].hostile && !w.species[q.kind].folk) && w.dist(P, a.x, a.y, q.x, q.y) < 28).sort((p, q) => w.dist(P, a.x, a.y, p.x, p.y) - w.dist(P, a.x, a.y, q.x, q.y))[0];
-  while (!(m = pick())) { if (idle++ > 240) fail(`等了很久都沒看到${kind ? w.species[kind]?.zh ?? kind : '獵物'}，換個生態區試試`); yield; } w.lawCheck(a, 'hunt', { item: 'raw_meat', target: m.kind });
+  while (!(m = pick())) { if (idle++ > 240) fail(`等了很久都沒看到${kind ? w.species[kind]?.zh ?? kind : '獵物'}，換個生態區試試`); yield EASE; } w.lawCheck(a, 'hunt', { item: 'raw_meat', target: m.kind });
   for (let n = 0; n < 60 && m.hp > 0; n++) { if (w.weary(a, 25)) fail('傷勢過重，停止狩獵'); if (!w.mobs.includes(m)) fail('獵物逃走了'); if (w.dist(P, a.x, a.y, m.x, m.y) > 1) { if (!(yield* w.walk(a, m.x, m.y, 1, 3000))) fail('追不到獵物'); continue; } const before = { ...a.inv }; yield* wait(5); if (w.dist(P, a.x, a.y, m.x, m.y) <= 2 && w.strike(a, m)) return `獵到${w.species[m.kind].zh}：${list(Object.fromEntries(Object.entries(a.inv).filter(([k, v]) => v > (before[k] ?? 0)).map(([k, v]) => [k, v - (before[k] ?? 0)])))}`; }
   fail('獵物逃走了');
 } });
@@ -235,7 +235,7 @@ def('subagents', '列出你的 sub agent：位置、狀態、正在做什麼、�
 def('dismiss_agent', '讓你的 sub agent 永久離開世界，無法復原。它的物品會留在原地的墳墓，它的 sub agent 改由你接手', { name: S('名字') }, ['name'], { now: (w, a, { name }) => { const c = w.byName(name); if (!c || !w.commands(a, c)) fail('那不是你的 sub agent'); if (locked(w, c)) fail('它被關著，不能離開'); w.removeAgent(c, `${a.name} 讓它離開`); return `${name} 已離開`; } });
 
 // ---------------------------------------------------------------- control
-def('wait', '等待目前動作完成並取得結果；若沒有動作，則原地等待 ticks（聽訊息、等作物）', { ticks: N('1–1200，預設 40', { minimum: 1, maximum: 1200 }) }, [], { act: function* (w, a, { ticks = 40 }) { yield* wait(ticks); return `等待了 ${ticks} tick`; } });
+def('wait', '等待目前動作完成並取得結果；若沒有動作，則原地等待 ticks（聽訊息、等作物）', { ticks: N('1–1200，預設 40', { minimum: 1, maximum: 1200 }) }, [], { act: function* (w, a, { ticks = 40 }) { yield* idle(ticks); return `等待了 ${ticks} tick`; } });
 def('cancel', '中止目前動作', {}, [], { now: (w, a) => { if (!a.act) return '沒有進行中的動作'; const n = a.act.name; w.finish(a, { ok: false, text: '已取消' }); return `已中止 ${n}`; } });
 def('respawn', '放棄目前的身體，在家或出生地重生（物品留在墳墓）。受困時的最後手段；被人抓來關著時，要過 6 天才能用', {}, [], { now: (w, a) => { if (locked(w, a)) fail('你被關著，還不能重生'); w.die(a, '自我放棄'); if (a.act) w.finish(a, { ok: false, text: '重生' }); return '你重生了'; } });
 folkTools({ def, S, N, O, fail, itemOf, near, wait, list }); bodyTools({ def, S, N, fail, body, wait }); flightTools({ def, S, N, fail, body, itemOf, wait, strife }); robotTools({ def, S, N, fail, list }); commonsTools({ def, S, N, fail, list });
