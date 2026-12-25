@@ -184,6 +184,12 @@ export class World {
     const bid = L.block[i]; if (g.water && !bid) return this.fordable(a, i) ? 1 : Infinity; if (!bid) return 1; const b = this.blocks[bid]; if (b.door && ((a.jail?.cell && this.held(a)) || this.barred(a, a.planet, l, i))) return Infinity; if (!b.solid) return 1;
     if (!b.natural) return Infinity; const t = b.cls === 'rock' ? pick : axe; return b.tier > (pick?.tier ?? 0) ? Infinity : 1 + b.hard / (t?.speed ?? 1);
   }
+  /** Seen from the far end: is the place shut in (an islet, a walled room, open water), with the walker outside? Quick to tell, where a search from the near end would go over half the map. */
+  shutIn(a, tx, ty, reach, start, goal, pick, axe) {
+    const P = this.planet(a.planet), W = P.w, todo = [], seen = new Set(), look = (x, y) => { if (y < 0 || y >= P.h) return; const i = y * W + ((x % W) + W) % W; if (!seen.has(i) && (i === start || this.stepCost(a, a.layer, x, y, pick, axe) < Infinity)) { seen.add(i); todo.push(i); } };
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) if (ty + dy >= 0 && ty + dy < P.h && goal((ty + dy) * W + ((tx + dx) % W + W) % W)) look(tx + dx, ty + dy);
+    while (todo.length) { const i = todo.pop(); if (i === start || seen.size > 4000) return false; for (const [dx, dy] of N4) look(i % W + dx, Math.floor(i / W) + dy); } return true;
+  }
   path(a, tx, ty, reach, max = 14000) {
     const P = this.planet(a.planet), W = P.w, start = a.y * W + a.x, pick = this.best(a, 'pick', (d) => d.tier * 100 + d.speed), axe = this.best(a, 'axe', (d) => d.speed);
     const h = (i) => { let dx = Math.abs((i % W) - tx); dx = Math.min(dx, W - dx); return dx + Math.abs(Math.floor(i / W) - ty); };
@@ -192,7 +198,7 @@ export class World {
     const push = (e) => { let i = heap.push(e) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
     const pop = () => { const r = heap[0], e = heap.pop(); if (heap.length) { heap[0] = e; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return r; };
     while (heap.length && max-- > 0) {
-      const [, i] = pop(); if (done.has(i)) continue; done.add(i);
+      const [, i] = pop(); if (done.has(i)) continue; done.add(i); if (done.size === 300 && this.shutIn(a, tx, ty, reach, start, goal, pick, axe)) return null;
       if (goal(i)) { const out = []; for (let c = i; c !== start; c = from.get(c)) out.push(c); return out.reverse(); }
       const x = i % W, y = Math.floor(i / W); for (const [dx, dy] of N4) { const c = this.stepCost(a, a.layer, x + dx, y + dy, pick, axe); if (c === Infinity) continue; const j = (y + dy) * W + ((x + dx + W) % W), q = wild && c === 1 ? GROUNDS[L.ground[j]] : null, n = g.get(i) + (q && !q.path && !q.built ? 1.6 : c); if (n < (g.get(j) ?? Infinity)) { g.set(j, n); from.set(j, i); push([n + h(j) * lean, j]); } }
     } return null;
