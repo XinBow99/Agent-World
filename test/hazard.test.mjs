@@ -24,7 +24,7 @@ test('a ghoul breaks wood but not stone', async () => {
 test('every disaster runs its course, spares sleepers and containers, survives a restart', async () => {
   for (const kind of Object.keys(DISASTERS)) {
     let w = calm(7); let a = w.join({ name: 'Ada' }), z = w.join({ name: 'Zed' }); Object.assign(z, { x: a.x, y: a.y }); const c = w.at('earth', 0, a.x + 1, a.y); w.set('earth', 0, c.i, { b: 'chest', meta: { owner: 'Ada', inv: { wood: 5 } } });
-    const h = w.startHazard(kind, 'earth', a.x, a.y); assert.ok(a.inbox.some((m) => m.includes(h.x))); w = World.load(w.serialize()); a = w.agents.Ada; z = w.agents.Zed; const p = run(w, a, 'wait', { ticks: 1200 }); await p; while (w.tick < h.end + 40) w.step();
+    const h = w.startHazard(kind, 'earth', a.x, a.y); assert.ok(a.inbox.some((m) => m.includes(h.x))); w = World.load(w.serialize()); a = w.agents.Ada; z = w.agents.Zed; const p = run(w, a, 'wait', { ticks: 1200 }); await p; while (w.tick < h.end + 40 || (w.hazards.length && w.tick < h.end + 2400 * 3)) w.step(); // a swarm that eats well stays longer
     assert.equal(w.hazards.length, 0, kind); assert.equal(z.hp, 100, `${kind} hurt a sleeper`); assert.equal(w.metaAt('earth', 0, c.i).inv.wood, 5, kind); World.load(w.serialize());
   }
 });

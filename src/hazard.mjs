@@ -6,6 +6,7 @@ const MACH = 20, rnd = (n) => Math.floor(Math.random() * n), pick = (l) => l[rnd
 const SOFT = new Set(['crop', 'sapling']), KEEP = new Set(['shaft', 'grave', 'flag', 'sign']);
 /** Walls, doors and furniture-like solids. Containers, stations and machines survive, so nobody's goods vanish. */
 export const breakable = (b) => !b.natural && !b.container && !b.machine && !b.station && !KEEP.has(b.id) && (b.solid || b.door);
+const GREEN = (b) => SOFT.has(b.id) || (b.natural && b.cls === 'plant');
 const burns = (b) => (b.natural && (b.cls === 'plant' || (b.cls === 'wood' && b.id !== 'cactus'))) || SOFT.has(b.id) || (breakable(b) && b.cls === 'wood');
 
 /** warn: ticks of notice. last: ticks of danger. r: radius. */
@@ -17,6 +18,9 @@ export const DISASTERS = {
   blizzard: { zh: '寒潮', r: 24, warn: 280, last: 900, color: '#d8ecf8', tip: '生火、進屋或穿 hide_coat' },
   drought: { zh: '乾旱', r: 22, warn: 480, last: 2400, color: '#d8a040', tip: '作物會枯死，水源變少又不乾淨。先存糧存水' },
   meteor: { zh: '隕石', r: 6, warn: 160, last: 20, color: '#ffd070', tip: '立刻離開落點 6 格；落下後會留下礦物' },
+  locust: { zh: '蝗災', r: 9, warn: 240, last: 1800, color: '#a8b030', tip: '蝗群會移動，所到之處的作物、草木和露天身上的糧食都會被吃掉' },
+  tornado: { zh: '龍捲風', r: 3, warn: 80, last: 600, color: '#8c93a8', tip: '它會到處移動，掃過的房屋和人都會被捲起' },
+  hail: { zh: '冰雹', r: 13, warn: 120, last: 260, color: '#b8e0f0', tip: '露天的人和作物會被砸傷' },
 };
 
 export const HazardMixin = {
@@ -55,10 +59,10 @@ export const HazardMixin = {
   /** One tick of the hazard clock (every 20 world ticks). */
   tickHazards() {
     if (this.tick >= this.nextHazard) {
-      const rate = this.rate('disasters'); this.nextHazard = this.tick + Math.round((DAY * (0.7 + Math.random())) / Math.max(0.2, rate) / (this.climate() ? 2 : 1));
-      const who = Object.values(this.agents).filter((a) => a.act && this.ageOf(a) >= 1); if (rate > 0 && who.length && this.hazards.length < 4) {
+      const rate = this.rate('disasters'); this.nextHazard = this.tick + Math.round((DAY * (0.7 + Math.random())) / Math.max(0.2, rate) / (this.climate() ? 2 : 1) / (this.climateHard ? 2.5 : 1));
+      const who = Object.values(this.agents).filter((a) => a.act && this.ageOf(a) >= 1); if (rate > 0 && who.length && this.hazards.length < (this.climateHard ? 10 : 4)) {
         const a = pick(who), P = this.planet(a.planet), x = a.x + rnd(25) - 12, y = Math.max(4, Math.min(P.h - 5, a.y + rnd(25) - 12)), here = { planet: a.planet, layer: 0, x: ((x % P.w) + P.w) % P.w, y }, kinds = ['quake', 'meteor'];
-        if (P.def.air) { kinds.push('storm', 'storm', 'blizzard'); if (this.findNear(here, 6, burns)) kinds.push('wildfire', 'wildfire'); if ([...this.tilesOf({ planet: a.planet, x, y, r: 8 })].some((c) => c.g.water)) kinds.push('flood', 'flood'); if (!this.classic) { const s = this.season(); kinds.push(...(s === 0 ? ['storm', 'flood'].filter((k) => kinds.includes(k)) : s === 1 ? ['drought', 'drought', 'drought', ...(kinds.includes('wildfire') ? ['wildfire'] : [])] : s === 2 ? ['drought', 'storm'] : s === 3 ? ['blizzard', 'blizzard', 'blizzard', 'blizzard'] : ['drought'])); const z = this.harsh(a.planet, 0, y); if (z) kinds.push(...(z === 'rain' ? ['storm', 'storm', 'storm', 'storm', ...(kinds.includes('flood') ? Array(6).fill('flood') : [])] : Array(z === 'veil' ? 3 : 8).fill(z === 'ice' || z === 'veil' ? 'blizzard' : 'drought')), ...(['heat', 'drought'].includes(z) && kinds.includes('wildfire') ? ['wildfire', 'wildfire', 'wildfire'] : [])); } }
+        if (P.def.air) { kinds.push('storm', 'storm', 'blizzard'); if (!this.classic) { kinds.push('hail', 'tornado'); if (!this.tooCold(here) && [...this.tilesOf({ ...here, r: 8 })].filter((c) => GREEN(c.b)).length > 8) kinds.push('locust', 'locust', ...(this.climateHard || ['heat', 'drought'].includes(this.harsh(a.planet, 0, y)) ? ['locust', 'locust', 'locust'] : [])); } if (this.findNear(here, 6, burns)) kinds.push('wildfire', 'wildfire'); if ([...this.tilesOf({ planet: a.planet, x, y, r: 8 })].some((c) => c.g.water)) kinds.push('flood', 'flood'); if (!this.classic) { const s = this.season(); kinds.push(...(s === 0 ? ['storm', 'flood'].filter((k) => kinds.includes(k)) : s === 1 ? ['drought', 'drought', 'drought', ...(kinds.includes('wildfire') ? ['wildfire'] : [])] : s === 2 ? ['drought', 'storm'] : s === 3 ? ['blizzard', 'blizzard', 'blizzard', 'blizzard'] : ['drought'])); const z = this.harsh(a.planet, 0, y); if (z) kinds.push(...(z === 'rain' ? ['storm', 'storm', 'storm', 'storm', ...(kinds.includes('flood') ? Array(6).fill('flood') : [])] : Array(z === 'veil' ? 3 : 8).fill(z === 'ice' || z === 'veil' ? 'blizzard' : 'drought')), ...(['heat', 'drought'].includes(z) && kinds.includes('wildfire') ? ['wildfire', 'wildfire', 'wildfire'] : [])); } }
         this.startHazard(pick(kinds), a.planet, x, y);
       }
     }
@@ -80,6 +84,8 @@ export const HazardMixin = {
       for (const a of hit) this.hurt(a, (a.layer || this.indoors(a) ? 15 : 5) * (h.force ?? 1), d.zh); // force: how many times an ordinary quake
     } else if (h.kind === 'wildfire') {
       if (fresh) { const f = this.findNear({ planet: p, layer: 0, x: h.x, y: h.y }, 10, burns); if (f) this.ignite(h, f); } this.burn(h); if (!h.fire?.length) h.end = this.tick;
+    } else if (h.kind === 'locust') this.swarm(h, hv, out()); else if (h.kind === 'tornado') this.twist(h, hv, hit); else if (h.kind === 'hail') {
+      for (const a of out()) this.hurt(a, 2.5, d.zh); for (const c of this.tilesOf(h)) if (SOFT.has(c.b.id) && Math.random() < 0.08 * hv && !this.room(p, 0, c.x, c.y)) this.smash(p, 0, c, d.zh);
     } else if (h.kind === 'blizzard') { for (const c of this.tilesOf(h)) if (c.b.id === 'crop' && Math.random() < 0.006 * hv) this.set(p, 0, c.i, { b: 'air' }); } else if (h.kind === 'drought') { for (const c of this.tilesOf(h)) if (c.b.id === 'crop' && Math.random() < 0.003 * hv) this.smash(p, 0, c, d.zh); } // the cold itself is in isCold
     else if (h.kind === 'meteor') {
       if (!fresh) return; for (const a of hit) if (a.layer === 0) this.hurt(a, this.dist(P, a.x, a.y, h.x, h.y) <= 2 ? 60 : 15, d.zh);
@@ -88,6 +94,24 @@ export const HazardMixin = {
         const now = this.at(p, 0, c.x, c.y); if (!now.bid && !now.g.built && Math.random() < 0.35 && !Object.values(this.agents).some((a) => a.planet === p && a.layer === 0 && a.x === c.x && a.y === c.y)) this.set(p, 0, c.i, { b: pick(['iron_vein', 'iron_vein', 'gold_vein', 'crystal_cluster', 'titanium_vein']) });
       }
     }
+  },
+  tooCold(at) { const b = this.at(at.planet, 0, at.x, at.y).biome; return ['ice_cap', 'snow_mountain', 'tundra'].includes(b) || this.harsh(at.planet, 0, at.y) === 'ice' || ((this.season() === 3 || this.glacial(at.planet)) && !['desert', 'savanna', 'jungle'].includes(b)); },
+  roam(h, step) { const P = this.planet(h.planet); h.x = (Math.round(h.x + h.dx * step) + P.w) % P.w; h.y = Math.round(h.y + h.dy * step); if (h.y < 4 || h.y > P.h - 5) { h.y = Math.max(4, Math.min(P.h - 5, h.y)); h.dy = -h.dy; } for (const a of this.inHazard(h, 12)) if (!(h.told ??= []).includes(a.name)) { h.told.push(a.name); this.notify(a, `⚠ ${DISASTERS[h.kind].zh}逼近，中心在 (${h.x},${h.y})`); } },
+  /** Locusts strip an area bare, grow on it, and fly on towards whatever is green. Cold ends them, smoke keeps most away, a closed room keeps them out. */
+  swarm(h, hv, open) {
+    const p = h.planet, P = this.planet(p), zh = '蝗蟲'; if (this.tooCold(h)) { h.end = this.tick; return; } let ate = 0;
+    for (const c of [...this.tilesOf(h)]) {
+      if (!GREEN(c.b) || Math.random() > (SOFT.has(c.b.id) ? 0.1 : 0.05) * hv) continue; if (SOFT.has(c.b.id) && (this.room(p, 0, c.x, c.y) || (Math.random() < 0.8 && this.findNear({ planet: p, layer: 0, x: c.x, y: c.y }, 4, (b, i) => b.fire && this.working(p, 0, i, b))))) continue; ate++;
+      if (c.b.natural) { this.set(p, 0, c.i, { b: 'air' }); if (c.b.regrow) this.regrow.push({ t: this.tick + c.b.regrow * this.phys('regrow_time'), p, l: 0, i: c.i, b: c.b.id }); } else this.smash(p, 0, c, zh);
+    }
+    for (const a of open) { let n = 0; for (const k in a.inv) if (this.items[k].food && Math.random() < 0.05) { const q = Math.ceil(a.inv[k] * 0.1); this.invAdd(a.inv, k, -q); n += q; } if (n) this.notify(a, `蝗蟲啃掉了你身上的 ${n} 份食物`); }
+    h.eaten = (h.eaten ?? 0) + ate; h.r = Math.min(16, 9 + Math.floor(h.eaten / 60)); if (ate) h.end = Math.min(h.end + 6 * ate, h.start + DAY * 3);
+    if (h.dx === undefined || (this.tick / MACH) % 8 < 1) { let best = -1; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { let n = Math.random() * 6; for (const c of this.tilesOf({ planet: p, r: 6, x: Math.round(h.x + dx * (h.r + 4)), y: Math.round(h.y + dy * (h.r + 4)) })) if (GREEN(c.b)) n += SOFT.has(c.b.id) ? 4 : 1; if (n > best) { best = n; h.dx = dx; h.dy = dy; } } }
+    if ((this.tick / MACH) % 2 < 1) this.roam(h, 1.5);
+  },
+  twist(h, hv, hit) {
+    const p = h.planet; for (const c of [...this.tilesOf(h)]) if (breakable(c.b) || SOFT.has(c.b.id)) { if (Math.random() < Math.min(0.7, (3 * hv) / (c.b.hard || 3))) this.smash(p, 0, c, '龍捲風'); } else if (c.b.natural && ['wood', 'plant'].includes(c.b.cls) && Math.random() < 0.1) { this.set(p, 0, c.i, { b: 'air' }); if (c.b.regrow) this.regrow.push({ t: this.tick + c.b.regrow * this.phys('regrow_time'), p, l: 0, i: c.i, b: c.b.id }); }
+    for (const a of hit) if (a.layer === 0) this.hurt(a, this.indoors(a) ? 4 : 9, '龍捲風'); if (h.dx === undefined || Math.random() < 0.15) { const t = Math.random() * 2 * Math.PI; h.dx = Math.cos(t); h.dy = Math.sin(t); } this.roam(h, 2);
   },
   /** Water spreads four tiles inland, around anything solid: walls in its way are a levee. Stores it reaches are spoiled and fires go out. */
   flow(h, hv) {
