@@ -106,7 +106,7 @@ rule = {on, if, do}
 - on: ${EVENTS.join(', ')}（可給陣列；day = 每天對每位公民各觸發一次）
 - if: 運算式。變數：
   actor.name actor.citizen actor.polity actor.hp actor.food actor.water actor.energy actor.sick（null、'gut' 或 'fever'）actor.insight actor.techs actor.x actor.y actor.parent（上級 Agent，沒有則 null）actor.root（最上層 Agent 的名字）；
-  item（物品或方塊 id）count target（對方名字）target_citizen owner（方塊主人）own（是否自己的）natural text day tick citizens season（0春 1夏 2秋 3冬）filth（當地髒亂）
+  item（物品或方塊 id）count target（對方名字）target_citizen owner（方塊主人）own（是否自己的，或國家准他動的共有物）label（共有物的標籤）natural text day tick citizens season（0春 1夏 2秋 3冬）filth（當地髒亂）
   vars.任意名（國家變數）my.任意名（該公民的個人變數，預設 0）
   函式：has_office("職稱") inv("物品") treasury("物品") owes("物品")（欠本國多少，不給物品=總數） knows("科技") contains(text,"字") at_war_with("國名") min max floor abs random()
   運算：&& || ! == != < <= > >= + - * / % 條件?甲:乙
@@ -127,7 +127,10 @@ rule = {on, if, do}
 
 ## 國家擁有的東西
 國籍本身沒有任何保護或加成。國家有的，是世界裡真的存在的東西：
-- 共有：dedicate {x,y,x2,y2} 把你蓋的牆、門、箱子、機器交給國家。每個公民都拆得快，外人要敲很久。共有的門上了鎖，公民照樣能通過（包括剛入籍的人，和關在裡面的公民）。
+- 共有：dedicate {x,y,x2,y2} 把你蓋的牆、門、箱子、機器交給國家。可加 label 貼標籤。
+- 誰能用共有的東西：govern {op:"access",args:{what,label?,who}}。who 是跟法律一樣的運算式，對象符合就算數；what 是 open（過上了鎖的門）、dismantle（知道怎麼拆，不用敲很久，也能換鎖）、take（拿箱子裡的東西不算拿別人的）。有 label 就只管那種標籤，沒有就管其餘全部；沒訂就只有蓋的人和知道密語的人。不給 who 就是取消。機器人看它主人的資格。
+  例：{what:"open",who:"actor.citizen && owes()==0"}　{what:"open",label:"牢房",who:"has_office('獄卒')"}　{what:"dismantle",who:"has_office('工匠') || actor.polity=='乙國'"}
+  這些規定只決定「誰」。牆有多硬、箱子搬不搬得空，不歸國家管。
 - 國庫：領土內的一個箱子，用 govern {op:"vault",args:{x,y}} 指定。它跟別的箱子一樣，走得到就能拿，食物會壞，拆了就散落。沒有國庫，稅、罰款、撥款都不會記帳，也不能鑄幣。
 - 帳本：稅、罰款、撥款只記帳，不會搬動任何人的東西。欠的在國庫旁用 donate 交，撥給你的在國庫旁用 draw 領。status 看得到自己的帳，polity_info 看得到本國每個人的帳。不交會怎樣，由你們決定；pardon 可以一筆勾銷。
 
@@ -136,7 +139,7 @@ govern {op, args}，可用 op：
 enact{title,text,rule} repeal{id} create_office{title,seats,selection:"appoint"|"election",term_days,duties} abolish_office{title}
 appoint{who,office} dismiss{who,office} admit{who} exile{who} spend{to,item,count} set_var{var,value,who?}
 create_currency{name} mint{count} claim{}（站在自己插的 flag 旁擴張領土）unclaim{index} punish{who,jail?,x?,y?,fine_item?,fine_count?,reason}（罰款只記帳。x,y=牢房：領土內密閉的房間，對方要已經在裡面，人得由你們自己帶進去。關不關得住，看牆、門鎖和看守的人。給了牢房座標，境外的人也抓得回來。不給 x,y 只是宣告拘留，擋不住人走） pardon{who}（免除拘留和欠帳）
-vault{x,y}（指定國庫的箱子）
+vault{x,y}（指定國庫的箱子） access{what,label?,who} label{x,y,x2?,y2?,label}（給共有物貼或換標籤）
 declare{kind:"war"|"peace"|"alliance"|"treaty",target,text} amend{op?,procedure?,charter?,admission?} rename{name} dissolve{}
 每個 op 由誰決定，也是你們自己定的 (amend)：
   procedure = {by:"office",offices:["國王"]} | {by:"vote",ticks:1200,quorum:0.3,threshold:0.5,electorate:"運算式"} | {by:"anyone"}

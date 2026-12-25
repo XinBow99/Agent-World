@@ -9,7 +9,7 @@ const str = (v, name, max = 200) => { if (typeof v !== 'string' || !v.trim()) fa
 const txt = (v, max, d = '') => (v === undefined || v === null ? d : ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : fail('這裡要填文字')).slice(0, max);
 const num = (v, name, lo, hi) => { v = Math.floor(Number(v)); if (!(v >= lo && v <= hi)) fail(`${name} 需介於 ${lo}–${hi}`); return v; };
 export const CLAIM_R = 14, WAR_DELAY = 0, MANY = 500, BIG = 1e9; // MANY and BIG only keep the save file finite; they are not policy
-export const OPS = ['enact', 'repeal', 'create_office', 'abolish_office', 'appoint', 'dismiss', 'admit', 'exile', 'spend', 'set_var', 'create_currency', 'mint', 'claim', 'unclaim', 'punish', 'pardon', 'declare', 'amend', 'rename', 'dissolve', 'vault'];
+export const OPS = ['enact', 'repeal', 'create_office', 'abolish_office', 'appoint', 'dismiss', 'admit', 'exile', 'spend', 'set_var', 'create_currency', 'mint', 'claim', 'unclaim', 'punish', 'pardon', 'declare', 'amend', 'rename', 'dissolve', 'vault', 'access', 'label'];
 const VAR = /^[\p{L}_][\p{L}\p{N}_]{0,30}$/u;
 
 export function checkProcedure(p) {
@@ -41,7 +41,7 @@ export const PolityMixin = {
   lawCtx(p, a, ctx) {
     const inv = a.inv;
     return {
-      item: null, count: 1, target: null, target_citizen: false, owner: null, own: false, natural: false, text: '', ...ctx,
+      item: null, label: null, count: 1, target: null, target_citizen: false, owner: null, own: false, natural: false, text: '', ...ctx,
       actor: { name: a.name, citizen: a.polity === p.id, polity: this.polityOf(a)?.name ?? null, hp: a.hp, food: a.food, water: a.water ?? 100, energy: a.energy, sick: a.sick?.kind ?? null, insight: a.insight, techs: a.techs.length, x: a.x, y: a.y, planet: a.planet, parent: a.parent ?? null, root: this.root(a).name },
       vars: p.vars, my: p.records[a.name] ?? {}, day: Math.floor(this.tick / DAY), tick: this.tick, season: this.season(), filth: this.filthAt(a), citizens: this.citizens(p).length,
       $office: (o) => this.holders(p, String(o)).includes(a.name), $knows: (t) => a.techs.includes(t), $inv: (i) => (Object.hasOwn(inv, i) ? inv[i] : 0),
@@ -133,7 +133,7 @@ export const PolityMixin = {
     for (const c of this.electorate(p, proc)) if (c !== a) this.courier(a, c, `${p.name} 新提案 ${pr.id}：${this.describeOp(op, args)}。用 vote 投票`);
     if (this.electorate(p, proc).includes(a)) pr.votes[a.name] = 'yes'; return this.settle(p, pr) ?? `已送出提案 ${pr.id}，表決至 tick ${pr.closes}`;
   },
-  describeOp(op, g) { return `${op} ${g.title ?? g.name ?? g.who ?? g.op ?? ''} ${g.office ?? g.text ?? ''} ${g.item ? `${g.item}x${g.count}` : ''}`.replace(/\s+/g, ' ').trim().slice(0, 160); },
+  describeOp(op, g) { return `${op} ${g.title ?? g.name ?? g.who ?? g.op ?? ''} ${g.office ?? g.text ?? ''} ${g.item ? `${g.item}x${g.count}` : ''} ${g.what ?? ''}${g.label ? `「${g.label}」` : ''}${g.x !== undefined ? ` (${g.x},${g.y})` : ''}`.replace(/\s+/g, ' ').trim().slice(0, 160); },
   settle(p, pr, closing = false) {
     const el = new Set(this.electorate(p, pr.proc).map((c) => c.name)), v = Object.entries(pr.votes).filter(([n]) => el.has(n)), yes = v.filter(([, c]) => c === 'yes').length, no = v.length - yes, th = pr.proc.threshold, over = (n) => n > 0 && (th >= 1 ? yes >= n : yes > th * n); // threshold 1 = unanimous
     const pass = over(el.size) || (closing && v.length >= pr.proc.quorum * el.size && over(v.length)), dead = closing || (th >= 1 ? no > 0 : no >= (1 - th) * el.size);
@@ -188,6 +188,8 @@ export const PolityMixin = {
       }
       case 'rename': { const n = str(g.name, 'name', 24); if (Object.values(this.polities).some((q) => q.name === n)) fail('國名已被使用'); if (dry) return; this.event('politics', `${p.name} 更名為 ${n}`, a, true); p.name = n; this.politiesDirty = true; return '已更名'; }
       case 'vault': return this.setVault(p, a, num(g.x, 'x', 0, 1e6), num(g.y, 'y', 0, 1e6), dry);
+      case 'access': return this.setAccess(p, a, g, dry);
+      case 'label': return this.setLabel(p, a, g, dry);
       case 'dissolve': if (dry) return; this.dissolve(p, '自行解散'); return '已解散';
     }
   },

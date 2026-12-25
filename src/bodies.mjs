@@ -56,7 +56,7 @@ export const BodiesMixin = {
   tickBodies() { for (const c of [...Object.values(this.agents), ...this.robots(), ...this.mobs]) { if (c.down && c.hp > 0 && this.tick >= c.down) this.wake(c); if (c.hold) this.bring(c); } },
 
   // ---- locks. The key is a word: it can be told, sold, overheard or guessed
-  barred(a, p, l, i) { const m = this.metaAt(p, l, i); return !!m?.lock && !(m.pub && a.polity === m.pub && this.em('commons') > 0) && a.codes?.[this.key(p, l, i)] !== m.lock && this.em('locks') > 0; },
+  barred(a, p, l, i) { const m = this.metaAt(p, l, i); return !!m?.lock && a.codes?.[this.key(p, l, i)] !== m.lock && this.em('locks') > 0 && !this.allows(a, m, 'open'); },
   learnCode(a, p, l, i, code) { (a.codes ??= bare())[this.key(p, l, i)] = code; },
   /** Closed in: a sealed place whose every door is locked to this one. Tools may still open a way. */
   shut(a) { if (!this.em('locks')) return false; const r = this.room(a.planet, a.layer, a.x, a.y); return !!r && r.built > 0 && r.gates.every((i) => this.barred(a, a.planet, a.layer, i)); },
@@ -74,7 +74,7 @@ export const BodiesMixin = {
 export function bodyTools({ def, S, N, fail, body, wait }) {
   const door = function* (w, a, x, y) { if (!(w.em('locks') > 0)) fail('這個世界沒有開啟湧現機制 (EMERGENCE)'); const c = w.at(a.planet, a.layer, x, y); if (!c?.b.door) fail('那裡沒有門'); if (!(yield* w.walk(a, c.x, c.y, 1))) fail('走不到門邊'); return { c, m: w.metaAt(a.planet, a.layer, c.i) ?? fail('門不見了') }; };
   def('lock', `門鎖。鑰匙是一個字詞，說對的人才能通行，所以可以告訴別人，也可能被聽見或猜到。op=set 裝鎖或換密語（裝鎖要 ${Object.entries(LOCK).map(([k, v]) => `${k}×${v}`).join(' ')}，換密語要先知道舊的）；op=say 對鎖說出密語，說對之後就能一直通行；op=remove 拆掉鎖`, { op: S('操作', { enum: ['set', 'say', 'remove'] }), x: N('門的 x'), y: N('門的 y'), code: S('密語，1–40 字') }, ['op', 'x', 'y'], { act: function* (w, a, { op, x, y, code }) {
-    const { c, m } = yield* door(w, a, x, y), shut = w.barred(a, a.planet, a.layer, c.i); code = code?.trim().slice(0, 40);
+    const { c, m } = yield* door(w, a, x, y), shut = !w.keyed(a, a.planet, a.layer, c.i); code = code?.trim().slice(0, 40);
     if (op === 'say') { if (!m.lock) return '這扇門沒有上鎖'; if (!code) fail('需要 code'); yield* wait(20); if (code !== m.lock) { w.noise(a, c, 12, `撥弄 (${c.x},${c.y}) 的門鎖`, '撥弄門鎖的聲音'); fail('不對，鎖沒有動'); } w.learnCode(a, a.planet, a.layer, c.i, code); return '鎖開了，你記住了這個密語'; }
     if (shut) fail('你不知道這道鎖的密語'); if (op === 'remove') { if (!m.lock) fail('這扇門沒有上鎖'); yield* wait(10); delete m.lock; return '鎖拆掉了'; }
     if (!code) fail('需要 code'); if (!m.lock) w.need(a, LOCK); yield* wait(10); if (w.at(a.planet, a.layer, c.x, c.y).bid !== c.bid) fail('門不見了'); if (!m.lock) { w.need(a, LOCK); for (const k in LOCK) w.invAdd(a.inv, k, -LOCK[k]); } m.lock = code; w.learnCode(a, a.planet, a.layer, c.i, code); return `(${c.x},${c.y}) 的門上了鎖。不知道密語的人從哪一邊都過不去`;

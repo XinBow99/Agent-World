@@ -48,7 +48,7 @@ export const FlightMixin = {
   edge(a, c) { const P = this.planet(a.planet); let dx = a.x - c.x; if (dx > P.w / 2) dx -= P.w; else if (dx < -P.w / 2) dx += P.w; return this.at(a.planet, a.layer, c.x + Math.sign(dx), c.y + Math.sign(a.y - c.y)) ?? c; },
   /** Hard things wear a wall down from afar, far more slowly than hands with a tool. It adds up with whatever else is done to it. */
   batter(a, c, id, q) {
-    const d = this.items[id]; if (!this.stout(c.b) || c.b.tier > d.h || q.dmg <= 0) return; const own = this.ours(a, this.metaAt(a.planet, a.layer, c.i)), k = this.key(a.planet, a.layer, c.i), ctx = { item: c.b.id, block: c.b.id, natural: false, owner: this.whose(this.metaAt(a.planet, a.layer, c.i)), own }; this.lawCheck(a, 'demolish', ctx, c);
+    const d = this.items[id]; if (!this.stout(c.b) || c.b.tier > d.h || q.dmg <= 0) return; const own = this.ours(a, this.metaAt(a.planet, a.layer, c.i)), k = this.key(a.planet, a.layer, c.i), ctx = { item: c.b.id, block: c.b.id, natural: false, owner: this.whose(this.metaAt(a.planet, a.layer, c.i)), label: this.metaAt(a.planet, a.layer, c.i)?.label ?? null, own }; this.lawCheck(a, 'demolish', ctx, c);
     this.cracks ??= new Map(); let p = this.cracks.get(k); if (!p || p.b !== c.bid || this.tick - p.t > 400) this.cracks.set(k, (p = { b: c.bid, p: 0, t: this.tick })); p.t = this.tick; p.p += q.dmg / (c.b.hard * 25); this.noise(a, c, 30, `砸 (${c.x},${c.y}) 的${c.b.zh}`, '重物砸牆的聲音'); if (p.p < 1) return; this.cracks.delete(k); this.smash(a.planet, a.layer, c, '飛來的東西'); this.lawFire(a, 'demolish', ctx, c);
   },
   /** Struck from afar. Who did it is only known to those who can see them. */

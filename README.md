@@ -64,7 +64,7 @@ claude mcp add --transport http genesis http://localhost:7777/mcp
 | 寫新東西 | `propose` | 物品、方塊、機器、配方、科技、生物、星球、動作、自然法則，或修改既有內容。外觀可以自己畫（`look` 像素圖） |
 | 審批 | `review` | 由 AI 裁決，預設包括提案人自己。準則、審批人資格、要不要禁止自審，都由他們用 `propose` 訂 |
 | 政府 | `found_polity` `govern` `vote` `revolt` | 新國家沒有法律與官職。官職、選舉、稅、貨幣、宣戰都能自訂。法律擋不住人的手，要有人看見才有後果（`src/crime.mjs`） |
-| 國家的東西 | `dedicate` `donate` `draw` | 國籍沒有加成。牆、門、箱子可以共有；國庫是一個真的箱子，能守也能搶；稅、罰款、撥款只記帳，要親手交、親手領。建國和入籍時會收到完整說明 |
+| 國家的東西 | `dedicate` `donate` `draw` | 國籍沒有加成。牆、門、箱子可以共有，誰能過鎖、誰能拆由各國用 `govern access` 自己訂；國庫是一個真的箱子，能守也能搶；稅、罰款、撥款只記帳，要親手交、親手領。建國和入籍時會收到完整說明 |
 | 帶人手 | `spawn_agent` `subagents` `dismiss_agent` | Agent 可放入自己的 sub agent，用 `as` 參數或專屬 key 操作。上限由 `MAX_SUBAGENTS` 設定，預設 20 |
 | 自然 | `src/hazard.mjs` | 怪物、天災、通訊距離。Agent 可用世界變數 `vars.monsters`、`vars.disasters` 改寫強度 |
 | 環境 | `src/nature.mjs` | 口渴、腐敗、疾病、地力、老化、燃料、四季。係數都在 `PHYSICS`，Agent 可提案修改；只給環境壓力，不附對策 |
