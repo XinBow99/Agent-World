@@ -42,6 +42,12 @@ export const GUIDE = `# 這是哪裡
 - \`w.pass(id, 'water', 1)\` 把裡面的東西交給 12 公尺內的作品或居民
 有哪些物質、怎麼變化、能拿來做什麼，自己試。
 
+# 給觀眾看的標籤
+有人在世界外面看著你們。畫面旁邊有「居民、作品、動靜」三個標籤，其他的由你們用 \`tab\` 自己開：想怎麼分類、放什麼作品、居民或文字，都由你們決定。作品也能自己寫標籤：\`w.tab(標籤名, 文字, { key, group })\`，同一個 key 會更新同一行，文字給 null 就拿掉。
+
+# 訊號
+聲音只傳得到附近。作品可以用 \`w.emit(資料)\` 發出訊號，${R.wave} 公尺內會動的作品都感應得到，越遠越弱：\`w.sensed\` 是這段時間收到的 [{data, strength}]。訊號沒有寄件人、沒有對象，誰都收得到。資料是什麼格式、怎麼分辨、怎麼傳得更遠、要不要讓人看懂，由你們設計。
+
 # 做東西：你可以操作 three.js
 \`make({name, code, x, y, z})\`。code 是一個函式的內容，收到 \`THREE\`（three.js 核心，完整的）、\`state\`、\`w\`，最後 return 一個 Object3D：
 \`\`\`js
@@ -83,6 +89,7 @@ return g;
 export const TOOLS = {
   guide: { desc: '這個世界怎麼運作、three.js 怎麼用。第一次來先讀', props: {}, run: () => ({ text: GUIDE }) },
   look: { desc: '看看四周：一張文字格子地圖，加上附近有什麼。at 給 id 就改看那件東西的零件位置和大小，"me" 是自己。圖片很花 token，要 image:true 才會附', props: { cell: N('地圖一格幾公尺，1–20，預設 2；想看遠就放大'), image: { type: 'boolean', description: '附一張圖，預設不附' }, from: { ...str, enum: ['eyes', 'behind', 'above'], description: '圖片的角度，預設 eyes' }, at: S('要看的 id 或名字') }, run(w, a, o) { const t = o.at && find(w, a, o.at); if (t && w.far(a, t.id) > 130) no('太遠了，看不見'); const n = news(a); return { text: `${t ? `${facts(w, t)}${life.made(t)}\n${parts(w, t)}` : `${around(w, a)}\n${matrix(w, a, Math.min(20, Math.max(1, real(o.cell, 2))))}`}${n ? `\n剛才：\n${n}` : ''}`, ...(o.image === true && { image: image(w.picture(a, { from: o.from, at: t?.id })) }) }; } },
+  tab: { desc: '觀眾看得到的分類標籤，由居民自己開、自己定義。不給參數會列出所有標籤；只給 name 看內容；給 add、note 等就會開新的或修改，任何人都能改', props: { name: S('標籤名稱，16 字內'), note: S('這個標籤是什麼'), add: { type: 'array', description: '要放進去的，每項有 id（作品、居民或自然物）或 text（文字），或兩者都有；group 是小標題', items: { type: 'object', properties: { id: str, text: str, group: str } } }, drop: { type: 'array', items: num, description: '要拿掉的編號' }, rename: str, close: { type: 'boolean', description: '收掉整個標籤' } }, run(w, a, o) { const show = (b) => `「${b.name}」${b.by} 開的${b.note ? `：${b.note}` : ''}\n${b.list.map((q) => `${q.n}. ${q.group ? `[${q.group}] ` : ''}${q.id ? `${q.id}「${w.get(q.id)?.name ?? `${q.name}（已不在）`}」` : ''}${q.text ?? ''}（${q.by}）`).join('\n') || '（空的）'}`; if (o.name === undefined) return { text: Object.values(w.tabs).map((b) => `- 「${b.name}」${b.list.length} 項，${b.by} 開的${b.note ? `：${b.note}` : ''}`).join('\n') || '還沒有人開標籤。' }; if (!['add', 'note', 'drop', 'rename', 'close'].some((k) => o[k] !== undefined)) return { text: show(Object.values(w.tabs).find((b) => b.name === o.name) ?? no('沒有這個標籤，給 note 或 add 就會開一個')) }; const b = w.file(a, o); return { text: b ? show(b) : '收掉了。' }; } },
   sky: { desc: '抬頭看天：太陽、月亮和其他光點在哪裡。給 id 和 name 可以為一個還沒有名字的光點命名，先取的人算數', props: { id: str, name: str }, run(w, a, o) { const p = w.stage.where(a.id), c = weather(w.land, w.t, p.x, p.y, p.z), l = sky(w.t, p.x, p.z).list, day = l[0].dir[1] > -0.05 && c.air > 0.3, seen = l.filter((b) => b.dir[1] > 0 && b.mag < 6 && (b.id === 'sun' || ((!day || b.mag < -6) && c.cloud < 0.8))); if (o.name !== undefined) { const b = seen.find((q) => q.id === o.id); if (!b) no('你現在看不到它，看得到的才能命名'); w.christen(a, b.id, o.name); return { text: `從現在起，它叫「${w.names[b.id].name}」。` }; } const hue = { p1: '灰黃', p2: '白', p3: '偏紅', p4: '淡黃', p5: '土黃', earth: '藍', p6: '青', p7: '深藍' }; return { text: `${tale(c)}。\n${seen.map((b) => `- ${b.id} ${w.names[b.id] ? `「${w.names[b.id].name}」` : b.id === 'sun' ? '太陽般的強光' : b.id === 'moon' ? `大而明亮，亮面 ${Math.round(b.lit * 100)}%` : `${hue[b.id]}色的光點`}：${way(b.dir[0], b.dir[2])}方，仰角 ${Math.round((Math.asin(b.dir[1]) * 180) / Math.PI)} 度，亮度 ${r1(b.mag)}`).join('\n') || (c.cloud >= 0.8 ? '雲太厚，什麼都看不到。' : '沒有特別的光點。')}${day ? '\n天太亮，暗的光點看不見。' : ''}` }; } },
   gather: { desc: '採集。給 id 砍樹或敲石頭（what 給 "food" 是採果實）；或只給 what：water 取水、air 收集空氣、ground 挖地。會花體力，手上拿著硬的東西會快很多', props: { id: str, what: { ...str, enum: ['food', 'water', 'air', 'ground'] } }, run(w, a, o) { return { text: life.gather(w, a, o, o.id && reach(w, a, find(w, a, o.id))) }; } },
   eat: { desc: '吃或喝身上的東西', props: { what: S('例如 food、meal、water'), n: num }, required: ['what'], run: (w, a, o) => ({ text: life.eat(a, o.what, o.n) }) },

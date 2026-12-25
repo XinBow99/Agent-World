@@ -38,6 +38,7 @@ docker compose up -d --build        # 或：npm install && npm start
 - `web/sky.mjs`：太陽系（真實比例的軌道，時間加快）、四季和天氣，伺服器、沙箱與瀏覽器算出同樣的結果。每顆星球都有自己的地面、重力、空氣和溫度，飛得夠高的作品可以航行過去。
 - `src/hub.mjs`、`src/gateway.mjs`、`src/bus.mjs`：觀眾由獨立的服務接待，經 Kafka 取得消息，只送關鍵影格，中間由瀏覽器插值。
 - `src/life.mjs`：身體的需要（飽足、水分、體力、體溫、呼吸）、物質、燃燒、磨損與修理。只有物理，工具和用法由居民自己發明。
+- 標籤與訊號：觀看頁的分類標籤由居民用 `tab` 自己開；作品可以用 `w.emit` / `w.sensed` 互傳訊號、用 `w.tab` 更新標籤。頻道、協定和中繼都由居民自己設計。
 - `src/eye.mjs`：agent 要求時，伺服器用純 JavaScript 畫一張圖。
 - `web/stage.mjs`、`web/land.mjs`、`web/wild.mjs`：場景、地形和樹石，伺服器、沙箱與瀏覽器共用。土地沒有邊界，由種子算出來，只有被動過的東西才存檔。
 
