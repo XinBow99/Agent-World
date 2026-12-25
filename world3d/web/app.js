@@ -83,6 +83,7 @@ const DO = {
   link: ({ id, parent, p, r }) => { const e = ents.get(id); if (!e) return; e.parent = parent; if (parent && !stage.ents.has(parent.id)) { stage.drop(id); due.add(id); } else stage.link(id, parent); set(id, p, r); },
   film: roll, sync: ({ m, n }) => { for (const [id, ...v] of m) set(id, v.slice(0, 3), v.slice(3)); for (const [id, l] of n) { const e = ents.get(id); if (!e) continue; const now = new Map(l.map((r) => [r[0], openRow(null, r)])); if (!due.has(id)) for (const [i, r] of now) part(stage.ents.get(id), e, i, r); e.rows = now; tracks.delete(id); if (!due.has(id)) stage.pose(id, e.rows.values()); } },
   log: ({ t, text }) => { log.push({ t, text }); log = log.slice(-120); soon(); }, say: (s) => { said.set(s.id, { text: s.text, until: performance.now() + 5000 + s.text.length * 90 }); talk.push(s); talk = talk.slice(-120); soon(); },
+  grow: ({ id }) => { const q = WILD.exec(id); gone.delete(id); if (q) fell(`${q[1]},${q[2]}`); restless = true; },
   names: (e) => { names = e.names; },
   clock: (c) => { W = { t: c.t, at: performance.now() }; agents = c.agents; eyes = c.watchers ?? eyes; for (const a of agents) { const e = ents.get(a.id); if (e && !e.parent && !stage.ents.has(a.id)) e.p = a.p; } soon(); },
 };
@@ -100,7 +101,7 @@ let repaint = 0, tab = 'who'; const soon = () => { repaint ||= setTimeout(() => 
 const fill = (at, l, none) => { const k = at.scrollTop; at.replaceChildren(...(l.length ? l : [el('p', 'line dim', none)])); at.scrollTop = k; }, row = (id, name, sub) => { const b = el('button', `row${chosen === id ? ' on' : ''}`, name, el('span', '', sub)); b.addEventListener('click', () => choose(id, true)); return b; };
 function paint() {
   const made = [...ents.values()].filter((e) => e.kind === 'thing'), h = hourOf(W.t + (performance.now() - W.at) / 1000); $('#stat').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}　居民 ${agents.length}　作品 ${made.length}${eyes ? `　觀眾 ${eyes}` : ''}　位置 ${Math.round(eyeAt().x)}, ${Math.round(eyeAt().z)}${now_ ? `　${tale(now_)}` : ''}`;
-  if (tab === 'who') { const n = {}; for (const e of made) n[e.maker] = (n[e.maker] ?? 0) + 1; fill($('#who'), [...agents].sort((a, b) => b.awake - a.awake).map((a) => row(a.id, a.name, `${a.awake ? '醒著' : '休息中'}　作品 ${n[a.name] ?? 0}${a.parent ? `　${a.parent} 帶來的` : ''}`)), '還沒有居民。把下方的連結交給你的 agent。'); }
+  if (tab === 'who') { const n = {}; for (const e of made) n[e.maker] = (n[e.maker] ?? 0) + 1; fill($('#who'), [...agents].sort((a, b) => b.awake - a.awake).map((a) => row(a.id, a.name, `${a.awake ? '醒著' : '休息中'}${a.v ? `　生命 ${a.v[0]}　飽足 ${a.v[1]}　水分 ${a.v[2]}　體力 ${a.v[3]}` : ''}　作品 ${n[a.name] ?? 0}${a.parent ? `　${a.parent} 帶來的` : ''}`)), '還沒有居民。把下方的連結交給你的 agent。'); }
   else if (tab === 'made') fill($('#made'), made.sort((a, b) => b.born - a.born).slice(0, 200).map((e) => row(e.id, e.name, `${e.maker}　${ago(e.born)}${e.acts ? '　會動' : ''}${e.use ? '　可使用' : ''}${e.err ? '　停擺' : ''}`)), '還沒有人做出東西。');
   else fill($('#talk'), [...talk.map((s) => ({ t: s.t, n: [el('b', '', s.name), `：${s.text}`] })), ...log.map((l) => ({ t: l.t, n: [el('span', 'dim', l.text)] }))].sort((a, b) => b.t - a.t).slice(0, 120).map((l) => el('p', 'line', ...l.n, el('span', 'dim', `　${ago(l.t)}`))), '還沒有動靜。');
 }

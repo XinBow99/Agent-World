@@ -16,12 +16,14 @@ const say = (e) => { const at = /(?:<anonymous>|<evalScript>|<input>|work):(\d+)
 
 function wildNear(c, r) { const out = []; for (let x = chunkOf(c.x - r); x <= chunkOf(c.x + r); x++) for (let z = chunkOf(c.z - r); z <= chunkOf(c.z + r); z++) { const k = `${x},${z}`; let l = grown.get(k); if (!l) { if (grown.size > 300) grown.clear(); grown.set(k, (l = wildIn(ground, x, z).map((e) => [e.id, e.name, 'nature', ...e.p]))); } for (const e of l) if (!gone.has(e[0])) out.push(e); } return out; }
 class Hand { // what a piece of code can reach beyond three.js: `w`
-  constructor(x) { this.x = x; Object.assign(this, { id: x.id, name: x.name, code: x.code, state: x.state, t: clock, dt: 0, hour: hourOf(clock), speed: 0, riders: [], trip: null, place: { position: new THREE.Vector3(), rotation: new THREE.Euler() }, world: new THREE.Vector3() }); Object.defineProperty(this, 'x', { enumerable: false }); }
+  constructor(x) { this.x = x; Object.assign(this, { id: x.id, name: x.name, code: x.code, state: x.state, t: clock, dt: 0, hour: hourOf(clock), speed: 0, riders: [], trip: null, stock: {}, heat: 0, temp: 0, wear: 0, place: { position: new THREE.Vector3(), rotation: new THREE.Euler() }, world: new THREE.Vector3() }); Object.defineProperty(this, 'x', { enumerable: false }); }
   get object() { return this.x.object; }
   near(r = 20) { const c = this.world; r = Math.min(200, +r || 0); moving = open(moving); fixed = open(fixed); return [...moving, ...fixed, ...wildNear(c, Math.min(60, r))].filter((e) => e[0] !== this.id).map(([id, name, kind, x, y, z]) => ({ id, name, kind, x, y, z, d: Math.hypot(x - c.x, y - c.y, z - c.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d); }
   ground(x, z) { return ground.at(x, z); }
   get weather() { return weather(ground, clock, this.world.x, this.world.y, this.world.z); }
   sky() { return sky(clock, this.world.x, this.world.z).list.map((b) => ({ id: b.id, east: b.dir[0], up: b.dir[1], south: b.dir[2], far: b.far, size: b.size, mag: b.mag, lit: b.lit })); }
+  burn(what, n = 1) { this.x.acts.push({ do: 'burn', what: String(what), n: +n }); }
+  pass(to, what, n = 1) { this.x.acts.push({ do: 'pass', to: String(to), what: String(what), n: +n }); }
   course(id) { this.x.acts.push({ do: 'course', to: String(id) }); }
   say(text) { this.x.acts.push({ do: 'say', text: String(text) }); }
   spawn(o = {}) { this.x.acts.push({ do: 'spawn', name: o.name === undefined ? this.name : String(o.name), code: o.code === undefined ? this.code : String(o.code), at: [o.x ?? this.world.x, o.y ?? this.world.y, o.z ?? this.world.z], state: o.state ?? {} }); }
@@ -45,8 +47,8 @@ function after(x) { // what changed
 const host = {
   make, forget: ({ id }) => { live.delete(id); return live.size; },
   begin: (i, near) => { clock = i.t; if (i.fixed) { fixed = i.fixed; gone = new Set(i.gone); } moving = near; if (ground.seed !== i.seed) { ground = land(i.seed); grown.clear(); } return true; },
-  tick: ({ id, dt, speed, riders, place, trip = null }) => { const x = live.get(id); if (!x?.object) return { id, gone: true }; logs = []; setPlace(x, place); Object.assign(x.w, { t: clock, dt, hour: hourOf(clock), speed, riders, trip }); try { x.object.tick(x.w); return after(x); } catch (e) { return { ...after(x), error: say(e) }; } },
-  use: ({ id, who, text, place }) => { const x = live.get(id); if (!x?.object) return { id, gone: true }; logs = []; setPlace(x, place); Object.assign(x.w, { t: clock, hour: hourOf(clock), who, text }); try { const r = x.object.use(x.w); return { ...after(x), reply: r === undefined ? null : typeof r === 'string' ? r.slice(0, 1000) : JSON.stringify(r)?.slice(0, 1000), logs }; } catch (e) { return { ...after(x), error: say(e), logs }; } },
+  tick: ({ id, dt, speed, riders, place, trip = null, stock = {}, heat = 0, temp = 0, wear = 0 }) => { const x = live.get(id); if (!x?.object) return { id, gone: true }; logs = []; setPlace(x, place); Object.assign(x.w, { t: clock, dt, hour: hourOf(clock), speed, riders, trip, stock, heat, temp, wear }); try { x.object.tick(x.w); return after(x); } catch (e) { return { ...after(x), error: say(e) }; } },
+  use: ({ id, who, text, place, stock = {}, heat = 0, temp = 0, wear = 0 }) => { const x = live.get(id); if (!x?.object) return { id, gone: true }; logs = []; setPlace(x, place); Object.assign(x.w, { t: clock, hour: hourOf(clock), who, text, stock, heat, temp, wear }); try { const r = x.object.use(x.w); return { ...after(x), reply: r === undefined ? null : typeof r === 'string' ? r.slice(0, 1000) : JSON.stringify(r)?.slice(0, 1000), logs }; } catch (e) { return { ...after(x), error: say(e), logs }; } },
   state: ({ id }) => { const s = JSON.stringify(live.get(id)?.state ?? {}); return s.length <= 8000 ? s : null; },
   run: ({ code }) => { logs = []; try { const v = new Function('THREE', 'ground', code)(THREE, (x, z) => ground.at(x, z)); return { ok: true, value: (typeof v === 'string' ? v : JSON.stringify(v) ?? String(v)).slice(0, 4000), logs }; } catch (e) { return { ok: false, error: say(e), logs }; } },
 };
