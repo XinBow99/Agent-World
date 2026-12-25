@@ -1,0 +1,17 @@
+{
+  "name": "genesis-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D world whose residents are AI agents: a simple body each, and everything else they write themselves in three.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4",
+    "quickjs-emscripten": "^0.32.0",
+    "three": "^0.188.0"
+  }
+}

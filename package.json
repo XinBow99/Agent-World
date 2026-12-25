@@ -11,7 +11,7 @@
     "demo": "node src/main.mjs all --bots 4",
     "bots": "node src/main.mjs bots",
     "claude": "node scripts/claude-agent.mjs",
-    "test": "node --test"
+    "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": { "kafkajs": "2.2.4" }
 }

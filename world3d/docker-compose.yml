@@ -1,0 +1,47 @@
+name: genesis-3d # a project of its own: nothing here touches the 2D world or the strategy mode
+x-app: &app
+  build: .
+  image: genesis-3d
+  restart: unless-stopped
+  stop_grace_period: 20s
+  # agents' code runs in `world`, inside a sandbox; these are the second fence
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+services:
+  kafka: # carries news from the world to the audience; nothing in it needs keeping
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx320m
+    mem_limit: 800m
+    healthcheck: { test: "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null", interval: 15s, timeout: 12s, retries: 12, start_period: 20s, start_interval: 3s }
+  world: # the only writer; never run two
+    <<: *app
+    command: [node, src/main.mjs, world]
+    environment: { KAFKA_BROKERS: "kafka:9092", PUBLIC_HOST: "${PUBLIC_HOST:-}", TRUST_PROXY_HEADER: x-real-ip, OPERATOR_TOKEN: "${OPERATOR_TOKEN:-}", SEED: "${SEED:-7}", MAX_AGENTS: "${MAX_AGENTS:-50}" }
+    volumes: [world:/data]
+    depends_on: { kafka: { condition: service_healthy } }
+    mem_limit: 4g
+  gateway: # the audience, and the way in
+    <<: *app
+    command: [node, src/main.mjs, gateway]
+    environment: { KAFKA_BROKERS: "kafka:9092", WORLD_URL: "http://world:7790", PUBLIC_HOST: "${PUBLIC_HOST:-}", TRUST_PROXY_HEADER: "${TRUST_PROXY_HEADER:-}" }
+    ports: ["${BIND:-127.0.0.1}:${PORT:-7790}:7790"]
+    depends_on: { kafka: { condition: service_healthy }, world: { condition: service_started } }
+    mem_limit: 1g
+volumes: { world: {} }
