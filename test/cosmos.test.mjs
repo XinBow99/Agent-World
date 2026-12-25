@@ -39,3 +39,8 @@ test('a world with a history keeps what its people knew, and spectators learn no
   const v = JSON.stringify(w.viewSky()); assert.deepEqual([...new Set(v.match(/exo-\d+/g))], ['exo-1']); w.nature.em.off = ['cosmos']; assert.equal(w.viewSky().on, false); assert.equal(w.delay(a, a), 0);
 });
 test('looking up stays cheap however strong the glass', () => { const { w, a } = fresh(); w.starMap(); for (const lens of [1, 30, 1000]) for (const to of [undefined, 90]) { let best = Infinity; for (let i = 0; i < 4; i++) { const t = performance.now(); w.heavens(a, lens, to); best = Math.min(best, performance.now() - t); } assert.ok(best < 60, `${lens}/${to}: ${best} ms`); } });
+test('the finder names a world, for everyone; anyone else only for themselves', async () => {
+  const { w, a, b } = fresh(), g = stars(w, a).filter((s) => s.id.startsWith('exo-')).sort((p, q) => p.d - q.d)[0]; for (const o of [a, b]) give(w, o, 'glass', { lens: 20 }); assert.match((await must(w, a, 'sky', { op: 'watch', id: g.id })).text, /名字由你取/); assert.ok(!/名字由你取/.test((await must(w, b, 'sky', { op: 'watch', id: g.id })).text));
+  await must(w, b, 'sky', { op: 'name', id: g.id, name: '乙星' }); assert.notEqual(w.defOf(g.id).zh, '乙星'); w.planet(g.id); await must(w, a, 'sky', { op: 'name', id: g.id, name: '故鄉二號' }); for (const q of [w, World.load(w.serialize())]) { assert.equal(q.defOf(g.id).zh, '故鄉二號'); assert.equal(q.planet(g.id).def.zh, '故鄉二號'); assert.equal(q.viewSky().known.find((k) => k.id === g.id).zh, '故鄉二號'); assert.equal(q.agents.Bo.sky[g.id].name, '乙星'); }
+  await must(w, a, 'sky', { op: 'watch', id: 'moon' }); await must(w, a, 'sky', { op: 'name', id: 'moon', name: '玉盤' }); assert.equal(w.defOf('moon').zh, '月球', 'nobody is first to see the Moon');
+});

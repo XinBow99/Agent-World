@@ -60,7 +60,7 @@ export const CosmosMixin = {
     const lens = this.lens(a), g = this.glimpse(a, id, lens) ?? fail('看不到它。也許太暗，也許不在那裡'), e = this.chart(a, g.id, { t: this.tick, by: 'eye' }), D = this.defOf(g.id), lines = [`${this.called(a, g.id)}：在 ${g.dir}° 的方向，${g.sol ? '不太閃爍，每晚都換一點位置' : `${g.hue ?? '黃'}色，${this.shine(g.flux)}`}`]; e.from ??= a.planet;
     if (!e.d) { if (g.d <= 0.01) { e.d = 1; } else if (this.tick - e.t < SEASON || e.from !== a.planet) { if (e.from !== a.planet) { e.t = this.tick; e.from = a.planet; } lines.push('和更遠的星星比，它的位置暫時看不出變化'); } else if (g.sol || lens * 5 >= g.d) e.d = 1; else lines.push('隔了這些天，它的位置幾乎沒有動。它非常遠，用現在的方法量不出來'); }
     if (e.d) lines.push(this.howFar(a, g.id));
-    const sharp = g.sol ? lens * 4 : lens / g.d, dim = (w) => lines.push(w); if (sharp >= 1) { dim(`${g.sol ? '看得出是一顆圓球' : '光旁邊有一顆很小的暗點繞著它轉，是一個世界'}，${D.cold ? '偏冷' : '不算冷'}，地面的拉力約是地球的 ${this.pull(g.id).toFixed(1)} 倍`); if (!e.w) { e.w = 1; this.found(a, g.id); } }
+    const sharp = g.sol ? lens * 4 : lens / g.d, dim = (w) => lines.push(w); if (sharp >= 1) { dim(`${g.sol ? '看得出是一顆圓球' : '光旁邊有一顆很小的暗點繞著它轉，是一個世界'}，${D.cold ? '偏冷' : '不算冷'}，地面的拉力約是地球的 ${this.pull(g.id).toFixed(1)} 倍`); if (!e.w) { e.w = 1; if (this.found(a, g.id)) lines.push('你是第一個看見這個世界的人，它的名字由你取'); } }
     if (sharp >= 3) dim(`${D.air ? '它邊緣有一圈薄薄的光，像是有空氣' : '它的邊緣很銳利，看不到空氣'}${D.sea ? '，表面有會反光的地方' : ''}${D.life ? '，有些地方的顏色隨季節在變' : ''}`);
     if (sharp >= 8 && D.exotic) dim(`它的光裡少了一條別處沒見過的顏色：地上有某種硬度約 ${D.exotic.h}、能量約 ${D.exotic.e} 的東西`); return lines.join('\n');
   },
@@ -70,7 +70,9 @@ export const CosmosMixin = {
   chart(a, id, seed) { const m = (a.sky ??= Object.assign(Object.create(null))); if (!m[id]) { const k = Object.keys(m); if (k.length >= 200) delete m[k.find((q) => !m[q].name && !m[q].d) ?? k[0]]; m[id] = seed; } return m[id]; },
   called(a, id) { const n = a.sky?.[id]?.name; return n ? `${n}（${id}）` : NEAR[id] || this.customPlanets[id] ? `${this.defOf(id).zh}（${id}）` : id; },
   /** The first to make out a world there. Kept for those who watch; residents hear of it from each other. */
-  found(a, id) { const F = (this.nature.sky ??= Object.create(null)); if (F[id] || HOME.includes(id)) return; F[id] = { by: a.name, t: this.tick }; this.event('space', `🔭 ${a.name} 看見 ${id} 旁邊有一個世界`, a, true); },
+  found(a, id) { const F = (this.nature.sky ??= Object.create(null)); if (F[id] || !num(id)) return false; F[id] = { by: a.name, t: this.tick }; this.event('space', `🔭 ${a.name} 看見 ${id} 旁邊有一個世界`, a, true); return true; },
+  /** What the finder calls a world is its name, on the ground there as well. */
+  christen(a, id, name) { const f = this.nature.sky?.[id]; if (f?.by !== a.name) return false; f.name = name; const P = this.planets.get(id); if (P) P.def = { ...P.def, zh: name }; this.event('space', `🔭 ${a.name} 把 ${id} 旁邊的世界命名為「${name}」`, a, true); this.politiesDirty = true; return true; },
   /** A world with a history keeps what its people had been told of the sky before it opened up. */
   openHeavens() {
     if (this.nature.skyOpen || !this.em('cosmos')) return; this.nature.skyOpen = this.tick; this.starMap(); const old = [...new Set([...HOME, ...this.planets.keys()])];
@@ -78,20 +80,20 @@ export const CosmosMixin = {
   },
   /** For spectators: everything is drawn, but only what somebody has found is named, since residents can read this page too. */
   viewSky() {
-    if (!this.em('cosmos')) return { on: false }; const F = this.nature.sky ?? {}, people = Object.values(this.agents), name = (id) => people.find((a) => a.name === F[id]?.by)?.sky?.[id]?.name ?? people.map((a) => a.sky?.[id]?.name).find(Boolean) ?? null, r1 = (v) => Math.round(v * 10) / 10, here = (id) => people.filter((a) => a.planet === id).length;
+    if (!this.em('cosmos')) return { on: false }; const F = this.nature.sky ?? {}, people = Object.values(this.agents), r1 = (v) => Math.round(v * 10) / 10, here = (id) => people.filter((a) => a.planet === id).length;
     const { x, y } = this.starMap(), R = 60, dots = []; for (let n = 1; n <= STARS; n++) if (Math.abs(x[n]) < R && Math.abs(y[n]) < R && !F[`exo-${n}`]) dots.push([r1(x[n]), r1(y[n]), this.star(n).hue]);
     const sol = [...new Set([...HOME, ...Object.keys(this.customPlanets)])].filter((id) => this.place(id).sol).map((id) => { const p = this.place(id); return { id, zh: this.defOf(id).zh, r: p.r, x: +p.x.toFixed(3), y: +p.y.toFixed(3), people: here(id) }; });
-    const known = [...new Set([...Object.keys(F), ...[...this.planets.keys()].filter((id) => !this.place(id).sol)])].map((id) => { const p = this.place(id); return { id, zh: name(id) ?? this.defOf(id).zh, x: r1(p.x), y: r1(p.y), hue: p.hue, by: F[id]?.by ?? null, t: F[id]?.t ?? null, people: here(id), been: !!this.firsts[`planet:${id}`] }; });
+    const known = [...new Set([...Object.keys(F), ...[...this.planets.keys()].filter((id) => !this.place(id).sol)])].map((id) => { const p = this.place(id); return { id, zh: this.defOf(id).zh, named: !!F[id]?.name, x: r1(p.x), y: r1(p.y), hue: p.hue, by: F[id]?.by ?? null, t: F[id]?.t ?? null, people: here(id), been: !!this.firsts[`planet:${id}`] }; });
     const dark = []; for (let n = 1; n <= HOLES; n++) { const h = this.hole(n); if (Math.abs(h.x) < R && Math.abs(h.y) < R) dark.push([r1(h.x), r1(h.y)]); }
     return { on: true, t: this.tick, R, sol, known, dots, dark, watchers: people.filter((a) => a.sky && Object.values(a.sky).some((e) => e.by === 'eye')).length };
   },
 };
 
 export function skyTools({ def, S, N, fail: no, near, wait }) {
-  def('sky', '抬頭看天。op=look 看整片天或某個方向；op=watch 盯著一個天體 (id) 看；op=chart 翻你記得的天體；op=name 給天體取你自己的叫法；op=tell 把你記得的一個天體 (id) 指給 6 格內的人 (to)', { op: S('預設 look', { enum: ['look', 'watch', 'chart', 'name', 'tell'] }), toward: N('look 的方向，0–359 度', { minimum: 0, maximum: 359 }), id: S('天體代號'), name: S('叫法，1–20 字'), to: S('對方名字') }, [], { act: function* (w, a, { op = 'look', toward, id, name, to }) {
+  def('sky', '抬頭看天。op=look 看整片天或某個方向；op=watch 盯著一個天體 (id) 看；op=chart 翻你記得的天體；op=name 給天體取名 (name)：第一個看見那個世界的人取的，就是它的名字；其他人取的只有自己這樣叫；op=tell 把你記得的一個天體 (id) 指給 6 格內的人 (to)', { op: S('預設 look', { enum: ['look', 'watch', 'chart', 'name', 'tell'] }), toward: N('look 的方向，0–359 度', { minimum: 0, maximum: 359 }), id: S('天體代號'), name: S('叫法，1–20 字'), to: S('對方名字') }, [], { act: function* (w, a, { op = 'look', toward, id, name, to }) {
     if (!w.em('cosmos')) no('天上只有一片模糊的光'); const mine = (k) => a.sky?.[k] ?? no('你不記得這個天體');
     if (op === 'chart') { const L = Object.keys(a.sky ?? {}).filter((k) => k !== a.planet); return L.length ? L.slice(-60).map((k) => `${w.called(a, k)}：${a.sky[k].d ? w.howFar(a, k) : '不知道多遠'}`).join('\n') : '你還沒有記下任何天體'; }
-    if (op === 'name') { const e = mine(id), n = String(name ?? '').trim().slice(0, 20); if (!n) no('要給一個叫法'); e.name = n; return `從今以後，你叫它「${n}」`; }
+    if (op === 'name') { const e = mine(id), n = String(name ?? '').trim().slice(0, 20); if (!n) no('要給一個叫法'); e.name = n; return w.christen(a, id, n) ? `這個世界從此叫「${n}」` : `從今以後，你叫它「${n}」`; }
     if (op === 'tell') { const e = mine(id), o = near(w, a, to ?? ''), had = o.sky?.[id], q = w.chart(o, id, { t: w.tick }); if (e.d) q.d = 1; if (e.name) q.name ??= e.name; w.notify(o, `${a.name} 指給你看天上的 ${w.called(o, id)}${e.d ? `：${w.howFar(o, id)}` : ''}`); return `${to} ${had ? '又聽你說了一次' : '記住了'} ${w.called(a, id)}`; }
     w.openSky(a); yield* wait(10); w.openSky(a); if (op === 'watch') { if (!id) no('要看哪一個 (id)？'); w.defOf(id); w.practise(a, 'lore', 1); return w.watchBody(a, id); }
     const lens = w.lens(a), { out, count, dark, wide } = w.heavens(a, lens, toward), top = out.slice(0, 16); w.practise(a, 'lore', 1); for (const g of top) if (!a.sky?.[g.id]) w.chart(a, g.id, { t: w.tick, by: 'eye', from: a.planet }); else { a.sky[g.id].by = 'eye'; }
@@ -100,7 +102,7 @@ export function skyTools({ def, S, N, fail: no, near, wait }) {
 }
 export const SKY_GUIDE = `# 太空
 沒有星球清單，也沒有標準做法。引擎只看性質，東西由你們發明。
-- 天上的東西各有位置、遠近、亮度，會移動。用 sky 看，看不清楚的就是看不清楚。lens 性質（物品或方塊，數值=比肉眼清楚幾倍）能看得更遠、更細。每個天體有一個代號，知道代號就能告訴別人。
+- 天上的東西各有位置、遠近、亮度，會移動。用 sky 看，看不清楚的就是看不清楚。lens 性質（物品或方塊，數值=比肉眼清楚幾倍）能看得更遠、更細。每個天體有一個代號，知道代號就能告訴別人。第一個看見某個世界的人，可以替它命名。
 - 飛船：帶著有 ship 性質的物品（1=同一個太陽底下，2=別的恆星）。推進燃料：有 thrust 性質的物品，數值越大用量越少。要多少、飛多久，看距離和出發地的拉力；同一個太陽底下還要看出發的日子。
 - 從地球出發要有 pad 性質的方塊。沒有空氣的地方要有 suit 性質的衣物和 oxygen 性質的氣瓶（數值=能撐的 tick）。
 - 外星基地：牆和門圍出密閉空間，裡面放 air 性質的方塊並供電，就能呼吸。
