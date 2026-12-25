@@ -31,6 +31,8 @@ export const RobotMixin = {
   /** Owners of a robot, and those their agents answer to. */
   owns(a, r) { const o = this.ownerOf(r); return !o || o === a || this.commands(a, o); },
   mayProgram(a, r) { return this.owns(a, r) || !!r.trust?.some((n) => n === a.name || n === '*'); },
+  /** Hurt too badly to go on. A machine never is: it does what its lines say until it breaks. */
+  weary(c, at = 20) { return c.robot ? !!c.native && c.hp < c.max / 5 : c.hp < at; },
   /** Is it up and doing things? What stirs draws attention; what sleeps, or stands without fuel, does not. */
   astir(c) { return c.native ? c.hp > 0 && !c.down && !c.still : c.robot ? c.hp > 0 && !c.down && !c.halt && c.lines.length > 0 : !!c.act; },
   wakeRobot(a, item, name) {
@@ -108,7 +110,7 @@ export function robotTools({ def, S, N, fail, list }) {
   } });
 }
 export const ROBOT_GUIDE = `# 機器人
-身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。做了就會磨損，站在旁邊拿它身體的材料可以修 (op=mend)，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒。
+身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。做了就會磨損，站在旁邊拿它身體的材料可以修 (op=mend)，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒。它打起來不會自己撤退，要它保命就把 hp 寫進條件，例如 hp > 20 && foe != null -> attack {"target":"=foe"}。
 規則：每條寫成「條件 -> 動作 {參數}」，由上往下，做第一條成立的。做不成的那條會先跳過一陣子。做到一半不會停手，除非寫在更上面的 attack 或 throw 規則成立了。參數的字串以 = 開頭就會當場算出來。
   full -> store {"items":{"stone":200},"x":10,"y":12}
   heard -> move_to {"x":"=heard_x","y":"=heard_y"}
@@ -120,7 +122,7 @@ export const ROBOT_GUIDE = `# 機器人
 # 原住民
 野外有一小群一小群的人，look 看得到，寫成 native#編號，每個人的力氣、手腳、溫馴都不同。用 feed 給他吃的，越好的食物越讓他信任你，夠了就跟著你，並告訴你他的名字。之後用 op=program 交代他做事，規則和機器人一樣寫，可以給他工具、武器和衣服。
 力氣大的打得重、背得多、耐打，也吃得多；手腳快的做什麼都快。沒有交代事情時他會跟著你。
-他不用燃料，要吃東西：身上有食物會自己吃，旁邊有莓果或熟了的作物也會吃。餓久了、被主人打，或別人一直拿好東西給他，他就會離開。他會受傷也會養好，會怕冷怕熱，會生孩子，也會老死。附近 40 格內沒有人醒著時他就歇著，不會餓，所以帶他們出門要跟著去。
+他不用燃料，要吃東西：身上有食物會自己吃，旁邊有莓果或熟了的作物也會吃。餓久了、被主人打，或別人一直拿好東西給他，他就會離開。他剩兩成血就打不下去，會改做下一條規則。他會受傷也會養好，會怕冷怕熱，會生孩子，也會老死。附近 40 格內沒有人醒著時他就歇著，不會餓，所以帶他們出門要跟著去。
 說話傳得到的距離內就能交代他。name 填 * 是一次交代附近所有聽你的人和機器人，例如守住這裡：
   enemy != null && enemy_dist <= 8 -> attack {"target":"=enemy"}
   away > 2 -> move_to {"x":"=post_x","y":"=post_y"}

@@ -31,3 +31,7 @@ test('what it is made of mends it, a piece at a time, and nothing else does', as
   a.inv.stone = 30; assert.ok((await mend(a)).ok); assert.equal(r.hp, 1 + share); assert.equal(a.inv.stone, 29); assert.match((await mend(a)).text, /還沒裝好/); assert.equal(a.inv.stone, 29); b.inv.stone = 5; assert.match((await mend(b)).text, /3 格/); b.x = X + 1; await steps(w, 10); assert.ok((await mend(b)).ok, 'anyone beside it can');
   for (let i = 0; i < 12 && r.hp < r.max; i++) { await steps(w, 10); assert.ok((await mend(a)).ok); } assert.equal(r.hp, r.max);
 });
+test('a worn robot still strikes instead of retreating, unless its lines say otherwise', async () => {
+  const { w, a, b, X, Y, r } = await field(); r.inv.wood = 20; r.inv.stone_spear = 1; Object.assign(b, { x: r.x + 1, y: r.y }); const fight = async (line, hp) => { r.hp = hp; b.hp = 100; b.down = null; await must(w, a, 'robot', { op: 'program', name: r.name, rules: [line] }); for (let i = 0; i < 40; i++) { b.lastActive = w.tick; if (!b.act) run(w, b, 'wait', { ticks: 50 }); await steps(w, 1); } return b.hp; };
+  assert.ok((await fight('who != null -> attack {"target":"=who"}', 10)) < 90); assert.equal(await fight('hp > 20 && who != null -> attack {"target":"=who"}', 10), 100);
+});

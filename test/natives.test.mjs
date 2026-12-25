@@ -56,3 +56,7 @@ test('when there is more to do than time for it, everyone still gets a turn', as
   const { w, a } = await field(), all = Array.from({ length: 30 }, () => hire(w, a)); for (const r of all) w.program(a, r, ['true -> wait {"ticks":200}']); await steps(w, 12); assert.ok(all.every((r) => r.act)); const before = all.map((r) => r.work), real = performance.now; let ms = 0;
   try { performance.now = () => (ms += 30); w.step(); const once = all.filter((r, i) => r.work > before[i]).length; assert.ok(once > 0 && once < 30, `${once} moved`); for (let i = 0; i < 5; i++) w.step(); } finally { performance.now = real; } const got = all.map((r, i) => r.work - before[i]); assert.ok(Math.min(...got) >= 1 && Math.max(...got) - Math.min(...got) <= 1, `${got}`);
 });
+test('one who is nearly beaten stops fighting and does the next thing he was told', async () => {
+  const { w, a, b, X, Y } = await field(), r = hire(w, a); Object.assign(b, { x: X + 2, y: Y }); w.program(a, r, ['who != null -> attack {"target":"=who"}', `x != ${X - 8} -> move_to {"x":${X - 8},"y":${Y}}`]); const go = async (n) => { for (let i = 0; i < n; i++) { a.lastActive = b.lastActive = w.tick; if (!b.act) run(w, b, 'wait', { ticks: 50 }); await steps(w, 1); } };
+  r.hp = r.max / 10; const before = w.chronicle.length; await go(60); assert.equal(b.hp, 100); assert.equal(r.x, X - 8); assert.equal(w.chronicle.slice(before).filter((e) => e.type === 'conflict').length, 0, 'no empty threats'); r.hp = r.max * 0.4; r.x = X; r.rest = []; await go(40); assert.ok(b.hp < 100, 'still fights when hurt');
+});
