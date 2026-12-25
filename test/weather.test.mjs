@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import { 
 const mk = (kind, y) => { const w = world(42, false), a = w.join({ name: 'Ada' }); Object.assign(w.nature.vars, { monsters: 0, disasters: 0 }); w.climateFrom = 0; w.tick = DAY * 4 + 300; w.climatePlan = { kind, at: w.tick - Math.round(DAY * (KINDS[kind].grow + 1)), y }; a.lastActive = w.tick; return { w, a }; };
 test('climates follow one another at random, never the same twice, with a mild spell between, and survive a restart', () => {
   let w = world(42, false); w.climateFrom = 0; w.climateKey = 'mild'; w.nature.vars.disasters = 0; w.nextClimate('ice', 0); const seen = [w.climatePlan.kind], days = []; let mild = 0;
-  for (let i = 0; i < 8 * 400; i++) { w.tick += 300; w.tickClimate(); if (!w.climate()) mild++; if (w.climatePlan.kind !== seen.at(-1)) { seen.push(w.climatePlan.kind); assert.ok(w.climatePlan.at > w.tick); } } assert.ok(mild > 100); assert.equal(new Set(seen).size, 5, seen.join()); assert.ok(w.chronicle.some((e) => /塵幕/.test(e.text)) && w.chronicle.some((e) => /大旱|沒有下雨/.test(e.text)));
+  for (let i = 0; i < 8 * 1600; i++) { w.tick += 300; w.tickClimate(); if (!w.climate()) mild++; if (w.climatePlan.kind !== seen.at(-1)) { seen.push(w.climatePlan.kind); assert.ok(w.climatePlan.at > w.tick); } } assert.ok(mild > 100); assert.equal(new Set(seen).size, 5, seen.join()); assert.ok(w.chronicle.some((e) => /塵幕/.test(e.text)) && w.chronicle.some((e) => /大旱|沒有下雨/.test(e.text)));
   const q = World.load(w.serialize()); assert.deepEqual({ ...q.climatePlan }, { ...w.climatePlan }); assert.deepEqual(q.viewClimate(), w.viewClimate());
 });
 test('megadrought: ponds dry up, fields wither away from water, thirst grows', async () => {

@@ -17,3 +17,7 @@ test('hard times: two different climates overlap, each told apart, and stop when
   assert.ok(both > 700 && mild < 60, `${both} ${mild}`); assert.equal(kinds.size, 5); const q = World.load(w.serialize()); assert.deepEqual(q.viewClimate(), w.viewClimate()); assert.ok(!w.chronicle.some((e) => /undefined/.test(e.text)));
   w.climateHard = false; for (let n = 0; n < 8 * 20; n++) { w.tick += 300; w.tickClimate(); } assert.equal(w.climatePlan2, undefined);
 });
+test('the air follows whichever of two overlapping climates rules a place', () => {
+  const { w, P } = mk(), at = w.tick - DAY * 4; w.nature.em = { from: -99 * DAY, off: [] }; const y = Math.round(P.h * 0.4), mean = (a, b) => { w.climatePlan = a; w.climatePlan2 = b; w.climateMemo = null; w.airSlot = null; return w.airAt('earth', 0, 100, y); };
+  const dry = { kind: 'drought', at, y }, wet = { kind: 'rain', at, y: P.h - 30 }; const one = mean(dry), two = mean(wet, dry); assert.equal(w.harsh('earth', 0, y), 'drought'); assert.equal(two.w, one.w); assert.ok(two.w < mean({ kind: 'rain', at, y }).w);
+});

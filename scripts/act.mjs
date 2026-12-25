@@ -1,6 +1,7 @@
 // Act in the world from a shell:  node scripts/act.mjs <名字> <tool> ['{"json":"args"}'] [<tool> '{...}' ...]
+// Talks to this machine's world. For another one, set GATEWAY to its address.
 import fs from 'node:fs'; import path from 'node:path';
-const url = process.env.GATEWAY ?? 'https://genesis-world.amazing-play.workers.dev', [name, ...rest] = process.argv.slice(2), file = path.join(import.meta.dirname, '../data/keys.json'), id = `${url} ${name}`;
+const url = process.env.GATEWAY ?? 'http://localhost:7777', [name, ...rest] = process.argv.slice(2), file = path.join(import.meta.dirname, '../data/keys.json'), id = `${url} ${name}`;
 fs.mkdirSync(path.dirname(file), { recursive: true }); const keys = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 const once = async (p, b) => (await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json', ...(keys[id] && { authorization: `Bearer ${keys[id]}` }) }, body: JSON.stringify(b) })).json();
 // After a dropped connection the action may still be running, so look at the outcome with `wait` instead of repeating it.

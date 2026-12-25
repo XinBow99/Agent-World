@@ -10,6 +10,7 @@ header { position: absolute; inset: 14px auto auto 14px; display: flex; flex-wra
 h1 { font-size: 18px; font-weight: 800; letter-spacing: .12em; }
 #clock { font-variant-numeric: tabular-nums; }
 select { font: inherit; padding: 2px 4px; color: inherit; background: var(--lift); border: 1px solid var(--line); border-radius: 3px; }
+#sound { font: inherit; padding: 2px 10px; color: inherit; background: var(--lift); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; } #sound[aria-pressed=true] { font-weight: 700; border-color: var(--buoy); }
 #hover { position: absolute; left: 14px; bottom: 14px; padding: 3px 10px; background: var(--paper); border-radius: 3px; pointer-events: none; font-variant-numeric: tabular-nums; }
 #hover:empty { display: none; }
 #mini { position: absolute; right: 14px; bottom: 14px; width: 256px; height: 128px; border: 3px solid var(--paper); border-radius: 3px; cursor: pointer; image-rendering: pixelated; background: #000; }
@@ -23,11 +24,16 @@ aside { display: flex; flex-direction: column; min-height: 0; background: var(--
 .agent { display: grid; grid-template-columns: 12px 1fr auto; gap: 1px 10px; width: 100%; padding: 9px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .agent:hover, .agent[aria-pressed=true] { background: var(--lift); }
 .agent i { width: 12px; height: 12px; margin-top: 6px; border-radius: 50%; }
+.agent i.bot { border-radius: 2px; outline: 2px solid #7d8b91; outline-offset: -1px; } h3.bots { margin: 18px 8px 4px; }
 .agent b { font-weight: 700; } .agent small, .dim { color: var(--dim); font-size: 13px; }
 .agent .thought { grid-column: 2 / -1; font-size: 13px; }
 .bars { display: flex; gap: 3px; margin-top: 8px; } .bars span { width: 26px; height: 6px; background: var(--line); } .bars span::before { content: ""; display: block; height: 100%; width: var(--v); background: var(--c); }
 .detail { padding: 10px 8px 14px; border-bottom: 1px solid var(--line); background: var(--lift); font-size: 14px; }
 .ev { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .ev.big { font-weight: 700; } .ev time { margin-right: 8px; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.say { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .say p:first-child, .say p:has(button) { display: flex; align-items: baseline; gap: 8px; } .say time { margin-left: auto; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.who { padding: 0; font: inherit; font-weight: 700; color: inherit; background: none; border: 0; cursor: pointer; } .who:hover:enabled { text-decoration: underline; } .who:disabled { cursor: default; } .who i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; }
+.state { padding: 10px 0; } .state > summary { display: flex; align-items: center; gap: 8px; } .state > summary::before { content: ""; border: 6px solid transparent; border-left: 9px solid var(--ink); border-right: 0; } .state[open] > summary { margin-bottom: 8px; } .state[open] > summary::before { rotate: 90deg; } .state > :not(summary) { margin-left: 18px; } .nation { flex: 1; padding-left: 10px; border-left: 8px solid; } .nation b { display: block; font-size: 17px; } .nation small { color: var(--dim); font-size: 13px; }
+.act { padding: 1px 10px; font: inherit; font-size: 13px; color: inherit; background: var(--lift); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; } .act:hover { border-color: var(--ink); } .act[aria-pressed=true] { font-weight: 700; border-color: var(--buoy); } .shelf { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; } .text { white-space: pre-wrap; } .book > p { margin: 4px 0 0 18px; } .title small { display: block; margin-left: 18px; color: var(--dim); font-size: 13px; }
 h2 { margin: 18px 0 4px; font-size: 17px; } h2:first-child { margin-top: 0; } h3 { margin: 12px 0 2px; font-size: 14px; }
 details { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; } summary { cursor: pointer; }
 pre { margin-top: 6px; padding: 8px; overflow-x: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--lift); white-space: pre-wrap; }

@@ -3,7 +3,7 @@
 // vars.monsters and vars.disasters are multipliers (unset = 1, 0 = none).
 import { DAY } from './data.mjs';
 const MACH = 20, rnd = (n) => Math.floor(Math.random() * n), pick = (l) => l[rnd(l.length)];
-const SOFT = new Set(['crop', 'sapling']), KEEP = new Set(['shaft', 'grave', 'flag', 'sign']);
+const SOFT = new Set(['crop', 'sapling']), KEEP = new Set(['shaft', 'grave', 'loose-pile', 'flag', 'sign']);
 /** Walls, doors and furniture-like solids. Containers, stations and machines survive, so nobody's goods vanish. */
 export const breakable = (b) => !b.natural && !b.container && !b.machine && !b.station && !KEEP.has(b.id) && (b.solid || b.door);
 const GREEN = (b) => SOFT.has(b.id) || (b.natural && b.cls === 'plant');
@@ -25,7 +25,7 @@ export const DISASTERS = {
 
 export const HazardMixin = {
   rate(k) { const v = this.nature.vars[k] ?? this.physics[k]; return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : 1; },
-  ageOf(a) { return (this.tick - a.born) / DAY; },
+  ageOf(a) { return (this.tick - (a.born ?? this.ownerOf(a)?.born ?? this.tick)) / DAY; },
   indoors(a) { return a.layer > 0 || !!this.room(a.planet, a.layer, a.x, a.y); },
   smash(p, l, c, why) {
     const o = this.byName(this.metaAt(p, l, c.i)?.owner ?? ''); this.set(p, l, c.i, { b: 'air' });
@@ -35,10 +35,11 @@ export const HazardMixin = {
   // ---- which creature shows up near an agent. Newcomers meet weaker ones.
   pickMob(a, c, foes) {
     const night = this.isNight(), age = this.ageOf(a), all = Object.entries(this.species), weigh = (l) => { let t = l.reduce((s, [, d]) => s + (d.w ?? 1), 0) * Math.random(); for (const [k, d] of l) if ((t -= d.w ?? 1) <= 0) return k; return null; };
-    const foe = (d) => d.hostile && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
+    const dark = !a.layer && night && this.lit({ ...a, x: c.x, y: c.y }), on = (d) => !d.em || Math.random() < this.em(d.em); // light keeps most things off, not the ones that dig, steal or come for the light itself
+    const foe = (d) => d.hostile && on(d) && (!dark || ['dig', 'thief', 'light'].includes(d.ai)) && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
     const p = (a.layer ? 0.3 : night ? 0.35 + Math.min(0.35, age * 0.06) : 0.06) * this.rate('monsters'), pack = Math.min(5, 1 + Math.floor(age / 1.5)); // packs grow the longer someone has lived here
-    if (foes < pack && Math.random() < p && (a.layer || !night || !this.lit({ ...a, x: c.x, y: c.y }))) { const k = weigh(all.filter(([, d]) => foe(d))); if (k) return k; }
-    return a.layer ? null : weigh(all.filter(([, d]) => !d.hostile && d.biomes?.includes(c.biome)));
+    if (foes < pack && Math.random() < p) { const k = weigh(all.filter(([k, d]) => foe(d) && this.atEase(k, a.planet, a.layer, c.x, c.y))); if (k) return k; }
+    const k = a.layer ? null : weigh(all.filter(([k, d]) => !d.hostile && on(d) && d.biomes?.includes(c.biome) && this.atEase(k, a.planet, a.layer, c.x, c.y))); return k && Math.random() < this.gameHere(a, k) ? k : null;
   },
   /** A blocked monster works on the obstacle. Returns true while it is busy. */
   gnaw(m, d, c) {
@@ -63,7 +64,7 @@ export const HazardMixin = {
       const who = Object.values(this.agents).filter((a) => a.act && this.ageOf(a) >= 1); if (rate > 0 && who.length && this.hazards.length < (this.climateHard ? 10 : 4)) {
         const a = pick(who), P = this.planet(a.planet), x = a.x + rnd(25) - 12, y = Math.max(4, Math.min(P.h - 5, a.y + rnd(25) - 12)), here = { planet: a.planet, layer: 0, x: ((x % P.w) + P.w) % P.w, y }, kinds = ['quake', 'meteor'];
         if (P.def.air) { kinds.push('storm', 'storm', 'blizzard'); if (!this.classic) { kinds.push('hail', 'tornado'); if (!this.tooCold(here) && [...this.tilesOf({ ...here, r: 8 })].filter((c) => GREEN(c.b)).length > 8) kinds.push('locust', 'locust', ...(this.climateHard || ['heat', 'drought'].includes(this.harsh(a.planet, 0, y)) ? ['locust', 'locust', 'locust'] : [])); } if (this.findNear(here, 6, burns)) kinds.push('wildfire', 'wildfire'); if ([...this.tilesOf({ planet: a.planet, x, y, r: 8 })].some((c) => c.g.water)) kinds.push('flood', 'flood'); if (!this.classic) { const s = this.season(); kinds.push(...(s === 0 ? ['storm', 'flood'].filter((k) => kinds.includes(k)) : s === 1 ? ['drought', 'drought', 'drought', ...(kinds.includes('wildfire') ? ['wildfire'] : [])] : s === 2 ? ['drought', 'storm'] : s === 3 ? ['blizzard', 'blizzard', 'blizzard', 'blizzard'] : ['drought'])); const z = this.harsh(a.planet, 0, y); if (z) kinds.push(...(z === 'rain' ? ['storm', 'storm', 'storm', 'storm', ...(kinds.includes('flood') ? Array(6).fill('flood') : [])] : Array(z === 'veil' ? 3 : 8).fill(z === 'ice' || z === 'veil' ? 'blizzard' : 'drought')), ...(['heat', 'drought'].includes(z) && kinds.includes('wildfire') ? ['wildfire', 'wildfire', 'wildfire'] : [])); } }
-        this.startHazard(pick(kinds), a.planet, x, y);
+        this.startHazard(pick(this.likely(kinds, a.planet, x, y)), a.planet, x, y);
       }
     }
     for (const h of this.hazards) if (this.tick >= h.start) this.runHazard(h);
@@ -144,10 +145,10 @@ export const HazardMixin = {
   },
   send(o, text, ticks = 0) { if (ticks > 0) this.mail.push({ t: this.tick + ticks, to: o.name, text }); else this.notify(o, text); },
   /** Official word: instant within reach, otherwise by courier at walking pace. */
-  courier(from, o, text) { const d = this.delay(from, o); this.send(o, d ? `（延遲送達）${text}` : d === 0 ? text : `（信使送來）${text}`, d ?? (from.planet === o.planet ? this.dist(this.planet(o.planet), from.x, from.y, o.x, o.y) * 3 : DAY)); },
+  courier(from, o, text) { const d = this.delay(from, o); if (d === null && this.em('post')) return this.leaveWord(o, text, { by: from.name }); this.send(o, d ? `（延遲送達）${text}` : d === 0 ? text : `（信使送來）${text}`, d ?? (from.planet === o.planet ? this.dist(this.planet(o.planet), from.x, from.y, o.x, o.y) * 3 : DAY)); },
   tickMail() { if (!this.mail.length) return; const due = this.mail.filter((m) => m.t <= this.tick); if (!due.length) return; this.mail = this.mail.filter((m) => m.t > this.tick); for (const m of due) { const o = this.byName(m.to); if (o) this.notify(o, m.text); } },
   /** Everyone close enough to see it remembers it; nobody else hears about it by magic. */
-  witness(e) { if (e.x === undefined) return; const P = this.planet(e.planet); for (const o of Object.values(this.agents)) if (o.name === e.who || (o.planet === e.planet && (o.layer === e.layer || e.type === 'nature') && this.dist(P, o.x, o.y, e.x, e.y) <= (e.type === 'say' ? this.phys('voice') : this.phys('sight')))) { (o.heard ??= []).push({ t: e.t, text: e.text }); if (o.heard.length > 80) o.heard.shift(); } },
+  witness(e) { if (e.x === undefined) return; const P = this.planet(e.planet); for (const o of Object.values(this.agents)) if (o.name === e.who || (o.planet === e.planet && (o.layer === e.layer || e.type === 'nature') && this.dist(P, o.x, o.y, e.x, e.y) <= (e.type === 'say' ? this.phys('voice') : this.phys('sight')))) { (o.heard ??= []).push({ t: e.t, text: e.text, ...(e.big && { big: true }) }); if (o.heard.length > 80) o.heard.shift(); } },
   meetAll() { for (const a of Object.values(this.agents)) if (a.act) for (const o of this.others(a, this.phys('voice'))) { a.met ??= Object.create(null); a.met[o.name] = { t: this.tick, planet: o.planet, x: o.x, y: o.y }; } },
   knowsPolity(a, p) { return a.polity === p.id || p.claims.some((c) => c.planet === a.planet && this.dist(this.planet(a.planet), a.x, a.y, c.x, c.y) <= 60) || this.citizens(p).some((c) => a.met?.[c.name]); },
 };

@@ -1,0 +1,7 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { world, run, must } from './util.mjs'; import { World } from '../src/world.mjs'; import { DAY } from '../src/data.mjs';
+test('a sleeper is told apart from someone thinking, with how long it has been, also after a reload', async () => {
+  let w = world(42, false); const a = w.join({ name: 'Ada' }), b = w.join({ name: 'Bob' }), c = w.join({ name: 'Cat' }); w.nature.vars.monsters = w.nature.vars.disasters = 0; for (const o of [b, c]) Object.assign(o, { x: a.x + 1, y: a.y });
+  assert.doesNotMatch((await run(w, a, 'look', {})).text, /沉睡/); w.tick += DAY * 5 + 10; c.lastActive = w.tick - 300; w = World.load(w.serialize()); const me = w.agents.Ada, look = (await run(w, me, 'look', {})).text; assert.match(look, /Bob\([^)]*\)💤沉睡中，上次醒著是 5 天前/); assert.doesNotMatch(look, /Cat\([^)]*\)💤/); assert.match((await run(w, me, 'survey', {})).text, /Bob\([^)]*\)💤/);
+  const said = (await must(w, me, 'say', { text: '早安' })).text; assert.match(said, /聽到的人: Cat；要等醒來才會知道: Bob（.*5 天前）/); assert.ok(w.agents.Bob.inbox.some((t) => t.includes('早安')), 'still there when he wakes'); w.agents.Cat.lastActive = w.tick - 500; assert.match((await must(w, me, 'say', { text: '有人嗎' })).text, /沒有醒著的人聽見.*Cat（沉睡中，不到一天前/);
+  const v = Object.fromEntries(w.viewAgents().map((o) => [o.name, o])); assert.equal(v.Bob.seen, w.agents.Bob.lastActive); assert.equal(v.Ada.seen, null); await must(w, w.agents.Bob, 'status', {}); assert.equal(w.asleep(w.agents.Bob), null);
+});

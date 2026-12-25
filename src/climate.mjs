@@ -41,12 +41,12 @@ export const ClimateMixin = {
   glacial(p = 'earth') { return p === 'earth' && this.climates().some((c) => c.kind === 'ice' || c.kind === 'veil'); },
   sunless(p, l, y) { return ['veil', 'rain'].includes(this.harsh(p, l, y)); },
   /** In a megadrought ponds dry up one after another, most of all at its heart. */
-  dried(p, l, c) { return c.g.id === 'fresh_water' && this.harsh(p, l, c.y) === 'drought' && hash(`${this.seed}:dry:${c.x >> 4}:${c.y >> 4}`) % 100 < 25 + this.depth(p, l, c.y) * 1.5; },
+  dried(p, l, c) { return c.g.id === 'fresh_water' && (this.parched(p, l, c) || (this.harsh(p, l, c.y) === 'drought' && hash(`${this.seed}:dry:${c.x >> 4}:${c.y >> 4}`) % 100 < 25 + this.depth(p, l, c.y) * 1.5)); },
   climateText(a) { return a.planet === 'earth' ? this.climates().map((c) => this.tellClimate(c, a)).filter(Boolean).join('\n') : ''; },
   tellClimate(c, a) {
     if (c.kind === 'veil') return '🌍 塵幕遮住了太陽：白天昏暗，熱帶以外像冬天一樣冷'; const n = Math.round(this.depthOf(c, a.y)), what = EDGE[c.kind], move = c.trend > 0 ? '還在擴張' : c.trend < 0 ? '正在退去' : '停在這裡不動';
     if (n <= -40) return c.kind === 'ice' ? '🌍 冰河時期：熱帶以外都是永冬' : ''; const H = this.planet('earth').h, north = a.y < (c.mid ?? H / 2), away = (c.kind === 'ice') === north ? '南' : '北';
-    return n > 0 ? `🌍 這一帶正逢${ZH[c.kind]}：往${away} ${n} 格才出得去；${what}${move}${c.kind === 'ice' && n > 15 ? '。這裡冷到連屋裡的爐火都擋不住，待下去會死' : ''}` : `🌍 ${what}離這裡 ${-n} 格，${move}`;
+    return n > 0 ? `🌍 這一帶正逢${ZH[c.kind]}：往${away} ${n} 格才出得去；${what}${move}${c.kind === 'ice' && n > 15 && this.em('air') < 1 ? '。這裡冷到連屋裡的爐火都擋不住，待下去會死' : ''}` : `🌍 ${what}離這裡 ${-n} 格，${move}`;
   },
   /** Heat by day in the open. Shade or water close by softens it. */
   swelter(a) {

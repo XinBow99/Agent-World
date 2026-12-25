@@ -1,6 +1,7 @@
 // Laws are words. They never hold anyone's hand: a deed forbidden by law can still be done, and what follows depends on who saw it.
 import { GameError } from './law.mjs';
 import { DAY } from './data.mjs';
+import { HOLD } from './bodies.mjs';
 const fail = (m) => { throw new GameError(m); };
 const VERB = { take: '拿走', gather: '採走', demolish: '拆掉', attack: '攻擊', build: '蓋了', store: '放入', plant: '種下', craft: '做了', hunt: '獵捕', give: '送出', trade: '交易', teach: '傳授', say: '說話' }, NOTE = 200;
 export const WARN = 1200, PENAL = ['deny', 'jail', 'fine', 'exile'];
@@ -30,7 +31,7 @@ export const CrimeMixin = {
   },
 
   /** Something of o's was taken or broken. Seeing it tells you who; otherwise you find out on the spot, later, and not by whom. */
-  loss(o, a, at, named, blank) { if (this.classic || this.sees(o, a)) return this.notify(o, named); (o.losses ??= []).push({ planet: a.planet, layer: a.layer, x: at.x, y: at.y, text: blank }); if (o.losses.length > 30) o.losses.shift(); },
+  loss(o, a, at, named, blank) { if (o !== a) this.tally('crime'); if (this.classic || this.sees(o, a)) return this.notify(o, named); (o.losses ??= []).push({ planet: a.planet, layer: a.layer, x: at.x, y: at.y, text: blank }); if (o.losses.length > 30) o.losses.shift(); },
   findLosses(a) {
     if (!a.losses?.length) return; const P = this.planet(a.planet), here = a.losses.filter((q) => q.planet === a.planet && q.layer === a.layer && this.dist(P, a.x, a.y, q.x, q.y) <= 4); if (!here.length) return;
     a.losses = a.losses.filter((q) => !here.includes(q)); this.notify(a, `你發現：${here.slice(0, 6).map((q) => q.text).join('；')}${here.length > 6 ? `…共 ${here.length} 處` : ''}。不知道是誰做的`);
@@ -41,11 +42,15 @@ export const CrimeMixin = {
     const c = this.at(a.planet, a.layer, x, y); if (!c || c.b.solid || c.b.door || this.polityAt(a.planet, c.x, c.y) !== p) fail('牢房的座標要在本國領土內、可以站人的地方'); if (!this.room(a.planet, a.layer, c.x, c.y)) fail(`(${c.x},${c.y}) 不是密閉的房間（要有牆和門圍起來）`); return { planet: a.planet, layer: a.layer, x: c.x, y: c.y };
   },
   lockUp(p, a, cell) {
+    if (this.em('bodies')) { // no one is moved by decree: they have to be in there already
+      const r = this.room(cell.planet, cell.layer, cell.x, cell.y), here = a.planet === cell.planet && a.layer === cell.layer && this.within(cell, a.x, a.y, r.size); if (!here) fail(`${a.name} 不在那間房裡。要先有人把他帶進去`); return;
+    }
     const P = this.planet(a.planet); if (!Object.values(this.agents).some((o) => o !== a && o.polity === p.id && (o.act || this.tick - o.lastActive < 400) && o.planet === a.planet && o.layer === a.layer && this.dist(P, o.x, o.y, a.x, a.y) <= 6)) fail(`要先抓到人：需要一位醒著的公民在 ${a.name} 的 6 格內`);
     if (a.act) a.act.abort = '你被押走了'; a.x = cell.x; a.y = cell.y; this.visit(a);
   },
   /** Behind bars: serving time, near the cell, and the room around them still closed. A broken wall is a way out. */
   held(a) {
+    if (this.em('bodies')) return this.tick - (a.taken ?? -Infinity) < HOLD && this.shut(a);
     const j = a.jail; if (!j?.cell || this.tick >= j.until || a.planet !== j.cell.planet || a.layer !== j.cell.layer || this.dist(this.planet(a.planet), a.x, a.y, j.cell.x, j.cell.y) > 8) return false;
     if (this.heldAt !== this.tick) { this.heldAt = this.tick; this.heldMap = new Map(); } const k = `${a.name}/${a.x},${a.y}`; if (!this.heldMap.has(k)) this.heldMap.set(k, !!this.room(a.planet, a.layer, a.x, a.y)); return this.heldMap.get(k);
   },
