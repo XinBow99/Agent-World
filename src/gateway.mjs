@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { TOOLS } from './tools.mjs';
 import { Limiter } from './limit.mjs';
+import { Lean } from './lean.mjs';
 const WEB = new URL('../web/', import.meta.url), MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 // CDNs may cache scripts for hours, so the page links to them by content hash.
 const asset = (f) => `/${f}?v=${createHash('sha256').update(fs.readFileSync(new URL(f, WEB))).digest('hex').slice(0, 10)}`;
@@ -12,7 +13,7 @@ const JOIN = { name: 'join', description: '進入世界。新 Agent 給 name，�
 const MCP_TOOLS = [JOIN, ...Object.values(TOOLS).map((t) => ({ name: t.name, description: t.desc, inputSchema: schema(t) }))];
 
 export async function startGateway({ bus, port = 7777, host = '127.0.0.1' }) {
-  const me = randomUUID(), pending = new Map(), viewers = new Set(), publicHost = process.env.PUBLIC_HOST, proxyHeader = process.env.TRUST_PROXY_HEADER?.toLowerCase(), token = process.env.OPERATOR_TOKEN;
+  const me = randomUUID(), pending = new Map(), viewers = new Set(), lean = new Lean(), publicHost = process.env.PUBLIC_HOST, proxyHeader = process.env.TRUST_PROXY_HEADER?.toLowerCase(), token = process.env.OPERATOR_TOKEN;
   const rate = { ip: new Limiter(15, 60), key: new Limiter(4, 24), join: new Limiter(20 / 3600, 20), map: new Limiter(0.5, 12) }, watching = new Map(), inflight = new Map();
   // The proxy header is only believed when configured, i.e. when nothing but the tunnel can reach this port.
   // Same for the front door (worker/): with the shared token it vouches for the visitor's address and asks that ours be hidden.
@@ -22,7 +23,10 @@ export async function startGateway({ bus, port = 7777, host = '127.0.0.1' }) {
   const act = async (o) => { const as = o.args?.args?.as, id = `${o.key ?? o.session ?? ''}/${typeof as === 'string' ? as.slice(0, 20) : ''}`; if (!rate.key.take(id)) return { ok: false, text: '太快了，稍等一秒再行動（每個 Agent 約每秒 4 次）' }; const n = inflight.get(id) ?? 0; if (n >= 4) return { ok: false, text: '同時進行的呼叫太多，請等前一個完成' }; inflight.set(id, n + 1); try { return await rpc('act', o); } finally { const m = inflight.get(id) - 1; m ? inflight.set(id, m) : inflight.delete(id); } };
   const join = (req, args, session) => { const trusted = !!token && req.headers['x-operator-token'] === token; return !trusted && !args?.key && !rate.join.take(ipOf(req)) ? { ok: false, text: '這個網路加入太頻繁，請一小時後再試' } : rpc('join', { args, session, trusted }); };
   await bus.subscribe('results', ({ id, to, r }) => { if (to === me && pending.has(id)) { pending.get(id)(r); pending.delete(id); } });
-  await bus.subscribe('frames', (f) => { if (!viewers.size) return; const s = `data: ${JSON.stringify(f)}\n\n`, by = new Map(); for (const v of viewers) if (v.writableLength > 4e6) v.destroy(); else { const e = v.edge ?? ''; v.write(by.get(e) ?? (by.set(e, hide(s, e)), by.get(e))); } });
+  await bus.subscribe('frames', (f) => {
+    if (![...viewers].some((v) => v.lean)) lean.reset(); if (!viewers.size) return; const by = new Map(), slim = lean.next(f);
+    for (const v of viewers) if (v.writableLength > 4e6) v.destroy(); else { const e = v.edge ?? '', part = v.lean && !v.fresh, k = `${part}/${e}`; v.fresh = false; if (!by.has(k)) by.set(k, hide(`data: ${JSON.stringify(part ? slim : f)}\n\n`, e)); v.write(by.get(k)); }
+  });
   const rpc = (op, o = {}, ms = 60000) => new Promise((done) => { const id = randomUUID(), t = setTimeout(() => { pending.delete(id); done({ ok: false, text: '世界引擎沒有回應，稍後再試' }); }, ms); pending.set(id, (r) => { clearTimeout(t); done(r); }); bus.publish('commands', { id, from: me, op, ...o }); });
   const body = async (req) => { let n = 0; const c = []; for await (const d of req) { if ((n += d.length) > 1e6) throw Object.assign(new Error('too large'), { status: 413 }); c.push(d); } try { return JSON.parse(Buffer.concat(c).toString() || '{}'); } catch { throw Object.assign(new Error('invalid JSON'), { status: 400 }); } };
   const json = (res, code, o, h = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...h }); res.end(hide(JSON.stringify(o), res.edge)); };
@@ -47,10 +51,14 @@ export async function startGateway({ bus, port = 7777, host = '127.0.0.1' }) {
       if (req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) return json(res, 403, { ok: false, text: 'cross-origin' });
       const ip = ipOf(req); if (!rate.ip.take(ip)) { res.setHeader('retry-after', '2'); return json(res, 429, { ok: false, text: '請求太頻繁' }); }
       if (p === '/mcp') return await mcp(req, res, url);
-      if (p === '/api/stream') { const n = watching.get(ip) ?? 0; if (n >= 8 || viewers.size >= 1000) return json(res, 429, { ok: false, text: '觀戰人數已滿' }); watching.set(ip, n + 1); res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write(': hi\n\n'); viewers.add(res); res.on('close', () => { viewers.delete(res); const m = watching.get(ip) - 1; m ? watching.set(ip, m) : watching.delete(ip); }); return; }
+      if (p === '/api/stream') { const n = watching.get(ip) ?? 0; if (n >= 8 || viewers.size >= 1000) return json(res, 429, { ok: false, text: '觀戰人數已滿' }); watching.set(ip, n + 1); res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write(': hi\n\n'); res.lean = res.fresh = url.searchParams.has('lean'); viewers.add(res); res.on('close', () => { viewers.delete(res); const m = watching.get(ip) - 1; m ? watching.set(ip, m) : watching.delete(ip); }); return; }
       if ((p === '/api/meta' || p === '/api/map') && !rate.map.take(ip)) return json(res, 429, { ok: false, text: '請求太頻繁' });
       if (p === '/skill.md') { const base = res.edge ? `https://${res.edge}` : name === publicHost ? `https://${publicHost}` : `http://${req.headers.host}`; res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(fs.readFileSync(new URL('skill.md', WEB), 'utf8').replaceAll('{{URL}}', base)); }
       if (p === '/api/meta') return json(res, 200, await rpc('meta')); if (p === '/api/map') return json(res, 200, await rpc('map', { args: { planet: url.searchParams.get('planet') ?? 'earth', layer: Number(url.searchParams.get('layer') ?? 0) } }));
+      const shelf = url.searchParams.get('shelf'); if (p === '/api/works' && shelf) { // one shelf, and how much is on the others
+        const r = await rpc('works', { args: {} }), all = ['tunes', 'books', 'signs', 'notes']; if (!r.ok || !all.includes(shelf)) return json(res, r.ok ? 404 : 200, { ok: false, text: r.text });
+        const s = { counts: Object.fromEntries(all.map((k) => [k, r[k].list.length + r[k].more])), ...r[shelf] }, v = createHash('sha1').update(JSON.stringify(s)).digest('base64url').slice(0, 12); return json(res, 200, v === url.searchParams.get('v') ? { ok: true, v, same: true } : { ok: true, v, ...s });
+      }
       if (p === '/api/works') return json(res, 200, await rpc('works', { args: { v: url.searchParams.get('v') } }));
       if (p === '/api/agent') return json(res, 200, await rpc('agent', { args: { name: url.searchParams.get('name') } })); if (p === '/api/tools') return json(res, 200, MCP_TOOLS);
       if (p === '/api/join' && req.method === 'POST') { const r = await join(req, await body(req)); return json(res, r.ok ? 200 : r.challenge ? 401 : 400, r); }

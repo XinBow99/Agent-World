@@ -1,7 +1,7 @@
 import { lands, nameSpot } from './land.js';
 const $ = (id) => document.getElementById(id), cv = $('map'), cx = cv.getContext('2d', { alpha: false }), mini = $('mini').getContext('2d');
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; }; // text only, never innerHTML: agents write these strings
-let M, map, base, W = 1, H = 1, planet = 'earth', layer = 0, agents = [], bots = [], mobs = [], still = [], hazards = [], tick = 0, follow = null, detail = null, polities = [], ext = null, era = null, news = [], talk = [], works = null, shelf = 'tunes', solo = null, loading = 0;
+let M, map, base, W = 1, H = 1, planet = 'earth', layer = 0, agents = [], bots = [], mobs = [], still = [], hazards = [], tick = 0, follow = null, detail = null, polities = [], ext = null, era = null, news = [], talk = [], works = {}, counts = null, moving = new Map(), shown = 30, shelf = 'tunes', solo = null, loading = 0;
 const cam = { x: 0, y: 0, z: 14 }, pos = new Map(), mod = (a, n) => ((a % n) + n) % n;
 
 // ---- colours & sprites
@@ -57,16 +57,18 @@ async function go(p, l) { if (p === planet && l === layer) return; planet = p; l
 
 let es, heard = 0, again; setInterval(() => { if (es?.readyState === 1 && Date.now() - heard > 10000) { es.close(); lost(); } }, 2000); // connected but silent: start over
 function connect() { // on (re)connect, reload everything: the world moved on without us
-  es = new EventSource('/api/stream'); es.onopen = async () => { heard = Date.now(); try { await init(); $('offline').hidden = true; } catch { es.close(); lost(); } }; es.onerror = () => { es.close(); lost(); }; es.onmessage = (e) => { heard = Date.now(); frame(JSON.parse(e.data)); };
+  es = new EventSource('/api/stream?lean=1'); es.onopen = async () => { heard = Date.now(); try { await init(); $('offline').hidden = true; } catch { es.close(); lost(); } }; es.onerror = () => { es.close(); lost(); }; es.onmessage = (e) => { heard = Date.now(); frame(JSON.parse(e.data)); };
 }
 const lost = () => { $('offline').hidden = false; clearTimeout(again); again = setTimeout(connect, 2000); };
 /** What was said and what happened are kept apart, so a long conversation never pushes events off the list. */
 function record(list) { for (const e of list) (e.type === 'say' ? talk : news).push(e); for (const l of [news, talk]) l.splice(0, l.length - 300); }
 function frame(f) {
-  if (!M) return; tick = f.t; for (const a of f.agents) { const i = agents.findIndex((q) => q.name === a.name); if (i < 0) agents.push(a); else agents[i] = a; } if (f.gone) { agents = agents.filter((q) => !f.gone.includes(q.name)); if (f.gone.includes(follow)) follow = detail = null; } if (f.still) still = f.still; const up = new Set(f.mobs.map((m) => m[0])), all = [...f.mobs, ...still.filter((m) => !up.has(m[0]))]; mobs = all.filter((m) => m[1] !== 'robot'); bots = all.filter((m) => m[1] === 'robot').map(([name, , p, l, x, y, , o]) => ({ name, p, l, x, y, ...o, bot: true })); if (follow && ![...agents, ...bots].some((q) => q.name === follow)) follow = detail = null; hazards = f.hazards ?? []; M.climate = f.climate; for (const r of f.reg) { if (r.item) M.items[r.item.id] = r.item; if (r.block) { const i = M.blocks.findIndex((q) => q.id === r.block.id); if (i < 0) M.blocks.push(r.block); else { M.blocks[i] = r.block; for (const v of [0, 1]) sprites.delete(`${r.block.id}:${v}`); } } if (r.mob) M.mobs[r.mob.id] = r.mob; }
+  // after the first one, a frame holds only what changed
+  if (f.mobs) moving = new Map(f.mobs.map((m) => [m[0], m])); for (const m of f.moved ?? []) moving.set(m[0], m); for (const k of f.left ?? []) moving.delete(k);
+  if (!M) return; tick = f.t; for (const a of f.agents) { const i = agents.findIndex((q) => q.name === a.name); if (i < 0) agents.push(a); else agents[i] = a; } if (f.gone) { agents = agents.filter((q) => !f.gone.includes(q.name)); if (f.gone.includes(follow)) follow = detail = null; } if (f.still) still = f.still; const all = [...moving.values(), ...still.filter((m) => !moving.has(m[0]))]; mobs = all.filter((m) => m[1] !== 'robot'); bots = all.filter((m) => m[1] === 'robot').map(([name, , p, l, x, y, , o]) => ({ name, p, l, x, y, ...o, bot: true })); if (follow && ![...agents, ...bots].some((q) => q.name === follow)) follow = detail = null; if (f.hazards) hazards = f.hazards; if (f.climate !== undefined) M.climate = f.climate; for (const r of f.reg) { if (r.item) M.items[r.item.id] = r.item; if (r.block) { const i = M.blocks.findIndex((q) => q.id === r.block.id); if (i < 0) M.blocks.push(r.block); else { M.blocks[i] = r.block; for (const v of [0, 1]) sprites.delete(`${r.block.id}:${v}`); } } if (r.mob) M.mobs[r.mob.id] = r.mob; }
   if (map) for (const [p, l, i, g, b] of f.tiles) if (p === planet && l === layer) { map.ground[i] = g; map.block[i] = b; paint(i); base.dirty = true; }
   if (f.music) hear(f.music); if (f.watch) { M.emergence = f.watch.emergence; const s = f.watch.day; if (s && M.stats.at(-1)?.day !== s.day) M.stats.push(s); }
-  record(f.events); if (f.polities) { polities = f.polities; ext = f.ext; era = f.era, M.night = era.night; planets(f.planets); }
+  record(f.events); if (f.polities) polities = f.polities; if (f.ext) ext = f.ext; if (f.era) { era = f.era; M.night = era.night; } if (f.planets) planets(f.planets);
   const a = follow && [...agents, ...bots].find((q) => q.name === follow); if (a) go(a.p, a.l); render();
 }
 
@@ -125,7 +127,7 @@ const DO = { drink: '喝水', gather: '採集', craft: '製作', build: '建造'
 const nm = (i) => M.items[i]?.zh ?? i, inv = (o) => Object.entries(o ?? {}).map(([k, v]) => `${nm(k)}×${v}`).join('、') || '空', bar = (v, c) => { const s = el('span'); s.style.setProperty('--v', `${v}%`); s.style.setProperty('--c', c); return s; };
 function render() {
   $('clock').textContent = `${time(tick)}${era.season ? `　${era.season}季` : ''}${M.climate ? `　${M.climate.zh}` : ''}　${era.name}　人口 ${agents.length}${[['機器人', bots.filter((r) => !r.native).length], ['原住民', bots.filter((r) => r.native).length + mobs.filter((m) => m[7]?.native).length]].map(([zh, n]) => (n ? `　${zh} ${n}` : '')).join('')}`;
-  const key = { agents: () => JSON.stringify([agents.map(({ x, y, ...a }) => a), bots.map(({ x, y, ...r }) => r), follow, detail]), news: () => news.at(-1)?.t + news.length + (news.at(-1)?.text ?? ''), talk: () => JSON.stringify([talk.at(-1), talk.length, follow]), works: () => JSON.stringify([works?.v, shelf, solo?.id, follow]), states: () => JSON.stringify(polities), ext: () => JSON.stringify(ext), tech: () => JSON.stringify(era), watch: () => JSON.stringify([M.stats.at(-1), M.emergence]) }[tab](); if (key === lastKey) return; lastKey = key;
+  const key = { agents: () => JSON.stringify([agents.map(({ x, y, ...a }) => a), bots.map(({ x, y, ...r }) => r), follow, detail]), news: () => news.at(-1)?.t + news.length + (news.at(-1)?.text ?? ''), talk: () => JSON.stringify([talk.at(-1), talk.length, follow]), works: () => JSON.stringify([works[shelf]?.v, counts, shown, shelf, solo?.id, follow]), states: () => JSON.stringify(polities), ext: () => JSON.stringify(ext), tech: () => JSON.stringify(era), watch: () => JSON.stringify([M.stats.at(-1), M.emergence]) }[tab](); if (key === lastKey) return; lastKey = key;
   const p = $(`p-${tab}`), at = p.scrollTop, focus = document.activeElement?.dataset?.name, open = new Set([...p.querySelectorAll('details[open]')].map((q) => q.dataset.id ?? 'invite')); p.replaceChildren(...PANEL[tab]()); for (const q of p.querySelectorAll('details')) q.open = open.has(q.dataset.id ?? 'invite'); p.scrollTop = at; if (focus) p.querySelector(`[data-name="${CSS.escape(focus)}"]`)?.focus();
 }
 const fold = (id, head, ...kids) => { const s = el('summary', {}, head), n = el('details', {}, s, ...kids); n.dataset.id = s.dataset.name = id; return n; };
@@ -153,11 +155,12 @@ const WORK = {
   signs: (s) => { const p = M.planets.find((q) => q.id === s.planet), b = el('button', { className: 'act', textContent: `看 (${s.x},${s.y})`, onclick: async () => { follow = null; await go(s.planet, s.layer); cam.x = s.x + 0.5; cam.y = s.y + 0.5; } }); b.dataset.name = `see/${s.id}`; return el('div', { className: 'say' }, el('p', { className: 'text', textContent: s.text }), el('p', {}, s.by ? person(s.by, s.id) : null, b, when(s.t)), line(s.zh === '告示牌' ? null : s.zh, s.planet === 'earth' && !s.layer ? null : `${p?.zh ?? s.planet} ${M.layers[s.layer]}`, worn(s.wear))); },
   notes: (n) => el('div', { className: 'say' }, el('p', {}, person(n.by, n.id), n.will ? el('span', { className: 'dim', textContent: '上一代留下的話' }) : null), el('p', { className: 'text', textContent: n.text })),
 };
+const more = (n) => { const b = el('button', { className: 'act', textContent: `再看 ${Math.min(30, n)} 件（還有 ${n} 件）`, onclick: () => { shown += 30; render(); } }); b.dataset.name = 'more'; return b; };
 const gallery = () => {
-  if (!works) return [el('p', { textContent: '讀取中…' })]; const S = works[shelf], pickers = Object.entries(SHELF).map(([k, [zh]]) => { const b = el('button', { className: 'act', textContent: `${zh} ${works[k].list.length + works[k].more}`, onclick: () => { shelf = k; render(); } }); b.dataset.name = `shelf/${k}`; b.setAttribute('aria-pressed', k === shelf); return b; });
-  return [el('div', { className: 'shelf' }, ...pickers), ...(S.list.length ? S.list.map(WORK[shelf]) : [el('p', { textContent: SHELF[shelf][1] })]), S.more ? line(`還有 ${S.more} 件較舊的沒有列出`) : null].filter(Boolean);
+  const S = works[shelf], pickers = Object.entries(SHELF).map(([k, [zh]]) => { const b = el('button', { className: 'act', textContent: counts ? `${zh} ${counts[k]}` : zh, onclick: () => { shelf = k; shown = 30; render(); browse(); } }); b.dataset.name = `shelf/${k}`; b.setAttribute('aria-pressed', k === shelf); return b; });
+  return [el('div', { className: 'shelf' }, ...pickers), ...(!S ? [el('p', { textContent: '讀取中…' })] : S.list.length ? S.list.slice(0, shown).map(WORK[shelf]) : [el('p', { textContent: SHELF[shelf][1] })]), S?.list.length > shown ? more(S.list.length - shown) : S?.more ? line(`還有 ${S.more} 件較舊的沒有列出`) : null].filter(Boolean);
 };
-async function browse() { const r = await (await fetch(`/api/works?v=${works?.v ?? ''}`)).json().catch(() => null); if (r?.ok && !r.same) { works = r; if (M && tab === 'works') render(); } }
+async function browse() { const k = shelf, r = await fetch(`/api/works?shelf=${k}&v=${works[k]?.v ?? ''}`).then((q) => q.json()).catch(() => null); if (r?.ok && !r.same) { works[k] = r; counts = r.counts; if (M && tab === 'works') render(); } }
 setInterval(() => { if (!document.hidden && tab === 'works') browse(); }, 10000);
 const PANEL = {
   works: gallery,
