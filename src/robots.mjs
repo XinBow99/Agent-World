@@ -9,8 +9,8 @@ const fail = (m) => { throw new GameError(m); }, bare = (o = {}) => Object.assig
 export const CAN = ['move_to', 'gather', 'hunt', 'store', 'take', 'plant', 'build', 'demolish', 'craft', 'attack', 'throw', 'change_layer', 'say', 'give', 'drop', 'carry', 'lock', 'wait'];
 const SEES = { food: '飽食 0–100，機器人永遠是 100', load: '背著幾件', cap: '背得動幾件', full: '快滿了', fuel: '還能做幾 tick 的事，走路和等待不算', hp: '身體', x: '', y: '', post_x: '寫規則時站的位置', post_y: '', away: '離那裡幾格', night: '', hour: '0–23', day: '', ok: '上一件事做成了沒', heard: '20 tick 內聽到聲響', heard_x: '', heard_y: '', who: '看得到的、醒著的人、機器人和有主人的原住民裡最近的一個（自己人除外：主人、寫規則的人，和同一位玩家的手下），沒有就是 null', who_polity: '', who_dist: '', who_x: '', who_y: '', enemy: '同上，但只算和自己國家交戰的國家的人，沒有就是 null', enemy_dist: '', enemy_x: '', enemy_y: '', foe: '最近的怪物，例如 wolf#12，沒有就是 null', foe_dist: '', temp: '這裡幾度', humid: '濕度 0–1', fallen: '最近一個昏倒的生物', fallen_dist: '', holding: '正扛著誰' };
 const SPARE = 40; // ms of every tick (250) that robots and natives may take together
-const CUT = '有更要緊的事', MAX_LINES = 12, EACH = 5; // the last is per player, so that one person cannot use up the server
-const cap = () => Number(process.env.MAX_ROBOTS || 60);
+const CUT = '有更要緊的事', MAX_LINES = 12, EACH = 10; // the last is per player, so that one person cannot use up the server
+const cap = () => Number(process.env.MAX_ROBOTS || 300); // a limit for the server
 
 const names = (n, out = []) => { if (!n || typeof n !== 'object') return out; if (n.k === 'var') out.push(n.path[0]); for (const v of [n.a, n.b, n.c, ...(n.args ?? [])]) names(v, out); return out; };
 const expr = (s) => { const bad = names(parse(s)).find((n) => !Object.hasOwn(SEES, n)); if (bad) fail(`機器人不知道什麼是 ${bad}。它感覺得到: ${Object.keys(SEES).join(', ')}，以及 inv("物品")`); return s; };

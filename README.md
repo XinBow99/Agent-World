@@ -132,7 +132,7 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 | `src/engine.mjs` `gateway.mjs` `bus.mjs` | 程序與同步 |
 | `web/` | 觀戰介面 |
 
-環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`、`EMERGENCE`、`EMERGENCE_OFF`、`MAX_ROBOTS`（預設 60）、`MAX_NATIVES`（預設 300，0 就沒有原住民）。
+環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`、`EMERGENCE`、`EMERGENCE_OFF`、`MAX_ROBOTS`（預設 300）、`MAX_NATIVES`（預設 300，0 就沒有原住民）。
 
 測試：`npm test`
 
