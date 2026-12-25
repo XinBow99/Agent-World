@@ -76,13 +76,13 @@ def('move_to', '走到座標（自動尋路；有鎬會挖穿岩石；渡水需�
 def('gather', '自動尋找最近來源並採集物品直到拿到 count 個，例如 wood, stone, fiber, iron_ore, sand, wheat', { item: S('物品 id'), count: N('數量，預設 1', { minimum: 1, maximum: 300 }) }, ['item'], { act: function* (w, a, { item, count = 1 }) {
   itemOf(w, item); const src = w.sources(item); if (!src.blocks.size && !src.grounds.size) fail(`${item} 不能直接採集${w.recipes[item] ? '，請用 craft' : item === 'raw_meat' || item === 'hide' ? '，請用 hunt' : ''}`);
   const start = a.inv[item] ?? 0, got = () => (a.inv[item] ?? 0) - start, bad = new Set(), P = w.planet(a.planet); let why = '', gained = 0;
-  const tier = () => w.best(a, 'pick', (d) => d.tier)?.tier ?? 0;
+  const tier = () => w.best(a, 'pick', (d) => d.tier)?.tier ?? 0, only = Uint8Array.from(w.blocks, (b) => (src.blocks.has(b.id) ? 1 : 0));
   while (gained < count) {
     if (w.load(a) >= w.cap(a)) fail(`背包滿了，已採到 ${item}×${gained}。store 進箱子或 drop`); const before = got();
     const groundHit = src.grounds.size ? (() => { for (let d = 0; d <= 24; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) { if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue; const c = w.at(a.planet, a.layer, a.x + dx, a.y + dy); if (c && !c.bid && src.grounds.has(c.g.id) && !bad.has(c.i) && !w.dried(a.planet, a.layer, c)) return c; } })() : null;
-    const f = groundHit ?? w.findNear(a, 26, (b, i) => src.blocks.has(b.id) && !bad.has(i) && (b.id !== 'crop' || (w.metaAt(a.planet, a.layer, i)?.ripeAt <= w.tick && Object.hasOwn(w.dropsOf(b, w.metaAt(a.planet, a.layer, i)), item))) && (b.tier <= tier() || ((why = `最近的 ${b.zh} 需要 ${b.tier} 級鎬`), false)));
+    const f = groundHit ?? w.findNear(a, 26, (b, i) => src.blocks.has(b.id) && !bad.has(i) && (b.id !== 'crop' || (w.metaAt(a.planet, a.layer, i)?.ripeAt <= w.tick && Object.hasOwn(w.dropsOf(b, w.metaAt(a.planet, a.layer, i)), item))) && (b.tier <= tier() || ((why = `最近的 ${b.zh} 需要 ${b.tier} 級鎬`), false)), only);
     if (!f) fail(`附近找不到${bad.size ? '可到達的' : ''} ${item} 來源${why ? `（${why}）` : ''}。已採到 ${gained}。用 survey {find:"${item}"} 找方向，或 change_layer 往地下${src.blocks.has('crop') ? '，或等作物成熟' : ''}`);
-    if (!(yield* w.walk(a, f.x, f.y, 1, 9000))) { bad.add(f.i); continue; }
+    if (!(yield* w.walk(a, f.x, f.y, 1, 3000))) { bad.add(f.i); continue; }
     if (groundHit) { const ctx = { item, block: f.g.id, natural: true, count: 1 }; w.lawCheck(a, 'gather', ctx, f); yield* wait(5); w.gain(a, item, 1); w.lawFire(a, 'gather', ctx, f); w.practise(a, 'gather', 0.3); gained++; continue; }
     const g = yield* w.harvest(a, f.x, f.y); gained += g[item] ?? 0; if (!g[item] && got() === before && !Object.keys(g).length) bad.add(f.i);
   } w.wonder(a, 'gather', item); return `採集完成：${item}×${gained}（現有 ${a.inv[item] ?? 0}）`;

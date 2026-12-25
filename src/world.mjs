@@ -66,9 +66,9 @@ export class World {
     this.frame.tiles.push([p, l, i, L.ground[i], L.block[i]]);
   }
   dist(P, ax, ay, bx, by) { let dx = Math.abs(ax - bx); dx = Math.min(dx, P.w - dx); return Math.max(dx, Math.abs(ay - by)); }
-  findNear(a, r, pred) { // ring scan, nearest first
+  findNear(a, r, pred, only = null) { // ring scan, nearest first
     const P = this.planet(a.planet);
-    for (let d = 0; d <= r; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx += Math.abs(dy) === d ? 1 : Math.max(1, 2 * d)) { const y = a.y + dy; if (y < 0 || y >= P.h) continue; const x = (a.x + dx + P.w) % P.w, i = y * P.w + x, bid = P.layers[a.layer].block[i]; if (bid && pred(this.blocks[bid], i)) return { x, y, i, b: this.blocks[bid] }; }
+    const L = P.layers[a.layer].block; for (let d = 0; d <= r; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx += Math.abs(dy) === d ? 1 : Math.max(1, 2 * d)) { const y = a.y + dy; if (y < 0 || y >= P.h) continue; const x = (a.x + dx + P.w) % P.w, i = y * P.w + x, bid = L[i]; if (bid && (!only || only[bid]) && pred(this.blocks[bid], i)) return { x, y, i, b: this.blocks[bid] }; }
     return null;
   }
   isNight() { return (this.tick % DAY) / DAY >= this.phys('night_from'); }
