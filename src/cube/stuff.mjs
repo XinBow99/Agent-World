@@ -1,20 +1,13 @@
-// What the world is made of. A block keeps the same nature whether it is part of something alive or stands in a wall:
-// there are no recipes and no list of what may be
-// built. Each block does one simple thing; what a thing is for comes from the order and the way they are put together.
+// What the world is made of. Only four kinds of block besides the heart, each with one plain use, alive or in a wall.
+// Everything clever is written by the agents, and is paid for in energy as it happens.
 export const M = [null,
-  { ch: '心', name: 'heart', w: 1, hard: 2, like: '活的東西都有一顆，也只有一顆。心壞了就死，全身散成一地方塊。要出手的時候，心會向旁邊的方塊發出顫動。' },
-  { ch: '肉', name: 'flesh', w: 1, hard: 1, like: '出力，也能吃。身上越多跑得越快、咬得越重。受到顫動會猛衝一下。立著或躺著的肉，誰餓了都想吃。' },
-  { ch: '木', name: 'wood', w: 0.4, hard: 2, like: '輕。身上夠輕就能過水，彈出去也飛得遠。' },
-  { ch: '石', name: 'stone', w: 3, hard: 5, like: '硬，重。' },
-  { ch: '鐵', name: 'iron', w: 4, hard: 8, like: '最硬也最重。會把顫動傳給旁邊的方塊，一塊接一塊，多遠都傳得到。' },
-  { ch: '膠', name: 'gum', w: 1, hard: 1, like: '黏。長在身上能多帶東西；立在地上，從旁邊過的都走不快。受到顫動就噴開，附近的陌生人會被黏住一會兒。' },
-  { ch: '磁', name: 'magnet', w: 2, hard: 3, like: '受到顫動，就把附近的陌生人和散落的方塊往自己這裡拉。' },
-  { ch: '簧', name: 'spring', w: 1, hard: 2, like: '受到顫動，就往顫動去的方向彈：那邊緊接著的一整排方塊（最多四塊）會一起飛出去，落地時每一塊都受到一次顫動；那邊站著別人，就把他彈飛；什麼都沒有，就把自己的身體往反方向彈開。' },
-  { ch: '焰', name: 'ember', w: 1, hard: 1, like: '受到顫動就炸開，這一塊也就沒了。旁邊的焰會跟著炸。' },
-  { ch: '眼', name: 'eye', w: 1, hard: 1, like: '看得更遠。陌生人靠近時，會自己發出顫動，不用誰下令。' },
-  { ch: '鐘', name: 'clock', w: 1, hard: 2, like: '受到顫動，過一會兒才傳給旁邊其他的方塊。飛出去的一排裡，排在它後面的也會晚一會兒才發作。' },
+  { ch: '心', name: 'heart', w: 1, hard: 2, like: '活的東西都有一顆，也只有一顆。心壞了就死，全身散成一地方塊。' },
+  { ch: '能', name: 'cell', w: 1, hard: 1, like: '存能量，也出力。身上越多跑得越快、能存越多；活的東西都靠吃它過日子。立在資源點旁邊，會替你的族抽能量。' },
+  { ch: '殼', name: 'shell', w: 3, hard: 5, like: '硬，重。山上的石頭也是它。' },
+  { ch: '腦', name: 'brain', w: 1, hard: 1, like: '讓程式一次能多想幾步。' },
+  { ch: '眼', name: 'eye', w: 1, hard: 1, like: '看得更遠。' },
 ];
-export const HEART = 1, FLESH = 2, WOOD = 3, STONE = 4, IRON = 5, GUM = 6, MAGNET = 7, SPRING = 8, EMBER = 9, EYE = 10, CLOCK = 11;
+export const HEART = 1, CELL = 2, SHELL = 3, BRAIN = 4, EYE = 5;
 export const of = (s) => M.findIndex((m) => m && (m.ch === s || m.name === s));
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export const turn = (dx, dy, d) => (d === 0 ? [dx, dy] : d === 1 ? [-dy, dx] : d === 2 ? [-dx, -dy] : [dy, -dx]);
@@ -41,6 +34,6 @@ export const count = (ms) => { const o = {}; for (const m of ms) o[m] = (o[m] ??
 export const tell = (c) => Object.entries(c).filter(([, n]) => n > 0).map(([m, n]) => `${M[m].ch}${n}`).join(' ') || '沒有';
 /** What a body of these parts comes to. */
 export function nature(ms) {
-  const n = count(ms), w = ms.reduce((s, m) => s + M[m].w, 0), flesh = n[FLESH] ?? 0;
-  return { w, flesh, speed: flesh ? Math.min(6, 0.6 + (7 * flesh) / w) : 0.35, floats: w / ms.length <= 0.9, sight: 11 + 4 * Math.min(3, n[EYE] ?? 0), holds: 1 + 2 * (n[GUM] ?? 0), might: ms.reduce((s, m) => s + M[m].hard, 0) * (1 + flesh * 0.25), full: 60 + 20 * flesh };
+  const n = count(ms), w = ms.reduce((s, m) => s + M[m].w, 0), cell = n[CELL] ?? 0, brain = n[BRAIN] ?? 0;
+  return { w, cell, speed: cell ? Math.min(6, 0.6 + (7 * cell) / w) : 0.35, sight: 11 + 4 * Math.min(3, n[EYE] ?? 0), holds: 2, might: ms.reduce((s, m) => s + M[m].hard, 0) * (1 + cell * 0.25), full: 50 + 30 * cell, steps: 80 + 160 * brain };
 }
