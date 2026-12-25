@@ -1,0 +1,7 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>方塊生態</title><link rel="stylesheet" href="/cube.css">
+<main><canvas id="view" aria-label="方塊生態的即時畫面"></canvas>
+<header><h1>方塊生態</h1><span id="tide"></span></header>
+<div id="scene" aria-live="polite"></div><canvas id="mini" width="352" height="208" aria-label="小地圖"></canvas>
+<nav id="cam"><button data-cam="auto" class="on">導播</button><button data-cam="whole">全景</button><button data-cam="free">自己看</button></nav><div id="wait">正在接上世界…</div></main>
+<aside><div id="tabs" role="tablist"><button data-tab="tribes" class="on">族群</button><button data-tab="talk">心聲</button><button data-tab="ideas">發明</button><button data-tab="wild">野外</button><button data-tab="one">跟拍</button></div><section id="panel"></section><section id="feed"><h2>剛剛發生</h2><ol id="news"></ol></section></aside>
+<script type="module" src="/cube.js"></script></html>

@@ -11,6 +11,7 @@
     "demo": "node src/main.mjs all --bots 4",
     "bots": "node src/main.mjs bots",
     "war": "node src/main.mjs war",
+    "cube": "node src/main.mjs cube",
     "claude": "node scripts/claude-agent.mjs",
     "test": "node --test"
   },
