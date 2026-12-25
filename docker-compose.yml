@@ -48,6 +48,7 @@ services:
     depends_on: [gateway]
   war: # the turn-based strategy mode: a world of its own, needs none of the above; docker compose --profile war up -d war
     <<: *app
+    image: genesis-war # not the living world's image: building this must not change that
     profiles: [war]
     command: [war, --bots, "${WAR_BOTS:-0}"]
     environment: { WAR_PORT: "7778", PUBLIC_HOST: "${WAR_PUBLIC_HOST:-}", TRUST_PROXY_HEADER: "${TRUST_PROXY_HEADER:-}", OPERATOR_TOKEN: "${OPERATOR_TOKEN:-}" }
