@@ -83,6 +83,12 @@ export const RobotMixin = {
   tickNative(r) {
     if (r.still || r.down) return; if (r.act) { r.work++; this.alarm(r); for (r.knack = (r.knack ?? 0) + r.genes.yield; r.knack >= 1 && r.act; r.knack--) this.stepAgent(r); } else if (r.age < GROWN || !r.lines.length) { if (this.tick % 2) this.tagsAlong(r); } else if ((this.tick + r.id) % 10 === 0) this.think(r);
   },
+  /** One piece of what it is made of puts back that piece's share of the body. The wait keeps a crowd from mending faster than others can break. */
+  mend(a, r) {
+    if (r.native) fail(`${r.name} 是人，吃飽了傷會自己好`); if (r.hp >= r.max) fail(`${r.name} 沒有壞`); if (r.mended > this.tick) fail(`上一塊還沒裝好，再等 ${r.mended - this.tick} tick`);
+    const made = Object.values(this.recipes).find((q) => q.out === r.item)?.in ?? fail('沒有人知道它是用什麼造的'), k = Object.keys(made).find((q) => a.inv[q] > 0) ?? fail(`修它要用它身體的材料: ${Object.keys(made).join('、')}`), all = Object.values(made).reduce((n, q) => n + q, 0);
+    this.invAdd(a.inv, k, -1); r.mended = this.tick + 10; r.hp = Math.min(r.max, r.hp + Math.ceil(r.max / all)); return `用 ${k}×1 修了 ${r.name}，身體 ${Math.round(r.hp)}/${r.max}`;
+  },
   scrap(r, why) {
     if (!this.robotNamed(r.name)) return; delete this.nature.em.robots[r.name]; const inv = { ...r.inv }, made = Object.values(this.recipes).find((q) => q.out === r.item)?.in ?? {}; for (const k in made) { const n = Math.floor(made[k] / 2); if (n) inv[k] = (inv[k] ?? 0) + n; }
     if (Object.keys(inv).length) this.dropPile(r.planet, r.layer, r.x, r.y, inv, this.ownerOf(r)?.name ?? null); if (r.act) r.act.abort = '壞了'; this.event(...(r.native ? ['death', `${r.name} 死於${why}`] : ['life', `⚙ ${r.name} 毀於${why}`]), r);
@@ -90,18 +96,19 @@ export const RobotMixin = {
 };
 
 export function robotTools({ def, S, N, fail, list }) {
-  def('robot', `機器人和跟了你的原住民。身體用 invent {kind:"robot"} 造，之後照你寫的規則自己動，不需要你在場。op=wake 讓身體 (item) 站起來，要給它取名 (name)，從此你是主人；op=read 看 3 格內某台的狀態、紀錄和規則；op=program 在 3 格內改寫規則，只有主人和主人允許的人做得到；op=allow 由主人決定還有誰能改寫 (who)。燃料、工具和貨物用 give 給它、用 take {who} 拿走。寫法見 guide robot。原住民不用啟動，op=read 和 op=program 用他的名字`, { op: S('操作', { enum: ['wake', 'read', 'program', 'allow'] }), item: S('身體的物品 id'), name: S('哪一台；op=wake 時是你給它取的名字，1–20 個文字/數字/_/-，不能和別人重複。op=program 可以填 *，一次交代附近所有聽你的'), who: { type: 'array', items: { type: 'string' }, description: 'op=allow 的完整名單，會取代舊的。["*"]=誰都可以，空陣列=只有主人' }, rules: { type: 'array', items: { type: 'string' }, description: `最多 ${MAX_LINES} 條，由上往下取第一條成立的。空陣列=停下` } }, ['op'], { now: (w, a, { op, item, name, rules, who }) => {
+  def('robot', `機器人和跟了你的原住民。身體用 invent {kind:"robot"} 造，之後照你寫的規則自己動，不需要你在場。op=wake 讓身體 (item) 站起來，要給它取名 (name)，從此你是主人；op=read 看 3 格內某台的狀態、紀錄和規則；op=program 在 3 格內改寫規則，只有主人和主人允許的人做得到；op=allow 由主人決定還有誰能改寫 (who)；op=mend 用你身上一個它身體的材料修它一點。燃料、工具和貨物用 give 給它、用 take {who} 拿走。寫法見 guide robot。原住民不用啟動，op=read 和 op=program 用他的名字`, { op: S('操作', { enum: ['wake', 'read', 'program', 'allow', 'mend'] }), item: S('身體的物品 id'), name: S('哪一台；op=wake 時是你給它取的名字，1–20 個文字/數字/_/-，不能和別人重複。op=program 可以填 *，一次交代附近所有聽你的'), who: { type: 'array', items: { type: 'string' }, description: 'op=allow 的完整名單，會取代舊的。["*"]=誰都可以，空陣列=只有主人' }, rules: { type: 'array', items: { type: 'string' }, description: `最多 ${MAX_LINES} 條，由上往下取第一條成立的。空陣列=停下` } }, ['op'], { now: (w, a, { op, item, name, rules, who }) => {
     if (!(w.em('robots') > 0)) fail('這個世界還做不到'); if (op === 'wake') { const r = w.wakeRobot(a, item ?? fail('需要 item'), name); return `${r.name} 站了起來。給它燃料，再用 op=program 寫規則`; }
     const close = (r) => r.planet === a.planet && r.layer === a.layer && w.dist(w.planet(a.planet), a.x, a.y, r.x, r.y) <= (r.native ? w.phys('voice') : 3); // a person can be told from as far as a voice carries
     if (op === 'program' && name === '*') { const l = w.robots().filter((r) => close(r) && !r.down && w.owns(a, r) && w.ownerOf(r)); if (!l.length) fail('附近沒有聽你的'); for (const r of l) w.program(a, r, rules ?? fail('需要 rules')); return `${l.map((r) => r.name).join('、')} 記住了 ${rules.length} 條規則，會以 (${a.x},${a.y}) 當作據點 (post)`; }
     const r = w.robotNamed(name ?? fail('需要 name')); if (!r || !close(r)) fail(`${name} 不在 ${r?.native ? w.phys('voice') : 3} 格內`);
+    if (op === 'mend') return w.mend(a, r);
     if (op === 'allow') { if (!w.owns(a, r)) fail(`只有主人 ${w.ownerOf(r).name} 能決定誰可以改寫 ${r.name}`); if (!Array.isArray(who) || who.length > 20 || who.some((n) => n !== '*' && !w.byName(n))) fail('who 要是現有居民的名字，最多 20 個；["*"]=誰都可以'); r.trust = [...new Set(who)]; return r.trust.includes('*') ? `誰都可以改寫 ${r.name}` : r.trust.length ? `除了主人，${r.trust.join('、')} 也可以改寫 ${r.name}` : `只有主人可以改寫 ${r.name}`; }
     if (op === 'program') { w.program(a, r, rules ?? fail('需要 rules')); return `${r.name} 記住了 ${r.lines.length} 條規則，會以 (${a.x},${a.y}) 當作據點 (post)`; }
     return `${r.name} (${r.x},${r.y}) 身體 ${Math.round(r.hp)}/${r.max} ${r.native ? `飽食 ${Math.round(r.food)}・${r.bond > 70 ? '信任你的主人' : r.bond > 35 ? '願意跟著主人' : '想離開了'}・${w.nativeLine(r)}・${r.age < GROWN ? '還沒長大' : `${Math.floor(r.age / 24)} 天大`}` : `燃料還能動 ${Math.max(0, r.fuel)} tick`}${r.halt ? `・停擺：${r.halt}` : ''}\n主人: ${w.ownerOf(r)?.name ?? '無主'}・能改寫的人: ${!w.ownerOf(r) || r.trust?.includes('*') ? '誰都可以' : ['主人', ...(r.trust ?? [])].join('、')}・最後寫規則的人: ${r.by}\n背著 ${w.load(r)}/${w.cap(r)}: ${list(r.inv)}\n規則:\n${r.lines.map((l) => `  ${l}`).join('\n') || '  （沒有）'}\n紀錄:\n${r.log.map((l) => `  [t${l.t}] ${l.text}`).join('\n') || '  （沒有）'}`;
   } });
 }
 export const ROBOT_GUIDE = `# 機器人
-身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。做了就會磨損，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒。
+身體：invent {kind:"robot"}，材料平均硬度和能量都要到 2，總數至少 8。越硬越耐用，能量越高越省燃料。做了就會磨損，站在旁邊拿它身體的材料可以修 (op=mend)，壞掉時留下一半材料。它和你一樣用手邊的工具：沒有鎬就挖不了石頭。燃料是任何燒得起來的東西，放在它身上就會自己燒。
 規則：每條寫成「條件 -> 動作 {參數}」，由上往下，做第一條成立的。做不成的那條會先跳過一陣子。做到一半不會停手，除非寫在更上面的 attack 或 throw 規則成立了。參數的字串以 = 開頭就會當場算出來。
   full -> store {"items":{"stone":200},"x":10,"y":12}
   heard -> move_to {"x":"=heard_x","y":"=heard_y"}
