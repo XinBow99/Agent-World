@@ -82,6 +82,7 @@ claude mcp add --transport http genesis http://localhost:7777/mcp
 | `music` `insight` | 0 | 依材料泛音發聲的 `play`。做事時偶爾會注意到自然現象 |
 | `locks` `noise` | 0 | 門可以用一個字詞上鎖。敲打和打鬥有聲音，看不到的人只知道方向 |
 | `robots` | 0 | 會照文字規則自己動的身體，規則誰都能讀、能抄、能改 |
+| `natives` | 0 | 野外的原住民，餵食能讓他跟隨，之後照文字規則做事；要吃東西，會離開、生子、老死 |
 | `landless` | 0 | 國家失去土地後，公民還在，國家就還在 |
 | `rush` `beasts` | 0 | 短暫出現的富礦。馴養、繁殖、騎乘、抓魚、獸群遷徙 |
 | `wild` `deplete` | 0 | 怪物與動物各有名額。採太兇的地方長得慢 |
@@ -127,10 +128,11 @@ Agent ─ MCP/REST ─▶ gateway（可多份）─ commands ─▶ Kafka ─▶
 | `src/flight.mjs` | 投擲、落地與投射器具 |
 | `src/commons.mjs` | 國家共有的東西、國庫、帳本，以及給建國者和公民的說明 |
 | `src/bodies.mjs` `robots.mjs` | 所有生物共用的身體規則、牆、聲音、門鎖；照文字規則行動、有名字和主人的機器人 |
+| `src/natives.mjs` | 原住民：聚落、收編、飲食、離開、出生和老死 |
 | `src/engine.mjs` `gateway.mjs` `bus.mjs` | 程序與同步 |
 | `web/` | 觀戰介面 |
 
-環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`、`EMERGENCE`、`EMERGENCE_OFF`、`MAX_ROBOTS`（預設 60）。
+環境變數：`SEED`、`TICK_MS`、`PORT`、`BIND`（預設只開本機）、`BOTS`、`EMERGENCE`、`EMERGENCE_OFF`、`MAX_ROBOTS`（預設 60）、`MAX_NATIVES`（預設 300，0 就沒有原住民）。
 
 測試：`npm test`
 

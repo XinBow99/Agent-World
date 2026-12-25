@@ -34,7 +34,7 @@ export const HazardMixin = {
 
   // ---- which creature shows up near an agent. Newcomers meet weaker ones.
   pickMob(a, c, foes) {
-    const night = this.isNight(), age = this.ageOf(a), all = Object.entries(this.species), weigh = (l) => { let t = l.reduce((s, [, d]) => s + (d.w ?? 1), 0) * Math.random(); for (const [k, d] of l) if ((t -= d.w ?? 1) <= 0) return k; return null; };
+    const night = this.isNight(), age = this.ageOf(a), all = Object.entries(this.species).filter(([, d]) => !d.folk), weigh = (l) => { let t = l.reduce((s, [, d]) => s + (d.w ?? 1), 0) * Math.random(); for (const [k, d] of l) if ((t -= d.w ?? 1) <= 0) return k; return null; };
     const dark = !a.layer && night && this.lit({ ...a, x: c.x, y: c.y }), on = (d) => !d.em || Math.random() < this.em(d.em); // light keeps most things off, not the ones that dig, steal or come for the light itself
     const foe = (d) => d.hostile && on(d) && (!dark || ['dig', 'thief', 'light'].includes(d.ai)) && age >= (d.from ?? 0) && (a.layer ? d.layer?.includes(a.layer) : !d.layer && (d.night ? night : d.biomes?.includes(c.biome)) && (!d.night || !d.biomes || d.biomes.includes(c.biome)));
     const p = (a.layer ? 0.3 : night ? 0.35 + Math.min(0.35, age * 0.06) : 0.06) * this.rate('monsters'), pack = Math.min(5, 1 + Math.floor(age / 1.5)); // packs grow the longer someone has lived here

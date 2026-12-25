@@ -292,6 +292,7 @@ export const MOBS = {
   'mole-beast': { zh: '掘地獸', hp: 40, color: '#5a4030', dmg: 8, hostile: true, night: true, from: 3, em: 'raiders', ai: 'dig', drops: { hide: [1, 2], monster_core: [1, 1, 0.4] } },
   'lamp-eater': { zh: '趨光獸', hp: 30, color: '#c8b060', dmg: 7, hostile: true, night: true, from: 2, em: 'raiders', ai: 'light', drops: { monster_core: [1, 1, 0.3] } },
   'lone-hunter': { zh: '尾隨者', hp: 34, color: '#4a4a3a', dmg: 8, hostile: true, night: true, from: 1.5, em: 'raiders', ai: 'stalk', w: 0.6, biomes: ['forest', 'jungle', 'taiga', 'savanna', 'swamp', 'grassland'], drops: { hide: [1, 3] } },
+  native: { zh: '原住民', hp: 60, color: '#d9a07a', dmg: 5, drops: {}, biomes: ['grassland', 'forest', 'savanna', 'jungle', 'highland', 'lowland', 'beach', 'taiga'], folk: true, feels: [-60, 60] }, // see natives.mjs
   grazer: { zh: '異星食草獸', hp: 30, color: '#50d0b0', drops: { raw_meat: [3, 4], hide: [2, 3] } },
 };
 
