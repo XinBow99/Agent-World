@@ -1,7 +1,7 @@
 // Engine process: the only writer of world state. Consumes commands from the bus, publishes results and frames.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { World } from './world.mjs';
 import { invoke, statusLine, TOOLS } from './tools.mjs';
 import { GameError } from './law.mjs';
@@ -46,6 +46,7 @@ export class Engine {
     if (op === 'map' && !w.planets.has(args.planet)) return { ok: false, text: '還沒有人到過那裡' };
     if (op === 'map') return { ok: true, ...w.viewMap(args.planet, args.layer) };
     if (op === 'meta') return { ok: true, ...w.meta4client(), polities: w.viewPolities(), era: w.era(), ext: w.viewExt(), agents: w.viewAgents(), t: w.tick, tickMs: this.tickMs, spawn: w.spawnPoint() };
+    if (op === 'works') { if (!this.works || w.tick - this.works.t >= 40 || w.tick < this.works.t) { const s = w.viewWorks(); this.works = { t: w.tick, v: createHash('sha1').update(JSON.stringify(s)).digest('base64url').slice(0, 12), s }; } return this.works.v === args.v ? { ok: true, v: args.v, same: true } : { ok: true, v: this.works.v, ...this.works.s }; }
     if (op === 'agent') return { ok: true, ...w.viewAgent(args.name) };
     return { ok: false, text: `未知指令 ${op}` };
   }

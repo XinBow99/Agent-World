@@ -17,6 +17,7 @@ import { RobotMixin } from './robots.mjs';
 import { AirMixin } from './air.mjs';
 import { FlightMixin } from './flight.mjs';
 import { CommonsMixin } from './commons.mjs';
+import { WorksMixin } from './works.mjs';
 const fail = (m) => { throw new GameError(m); };
 const bare = (o = {}) => Object.assign(Object.create(null), o);
 export const MACH = 20, GRID_R = 14;
@@ -74,7 +75,7 @@ export class World {
   others(a, r) { const P = this.planet(a.planet); return Object.values(this.agents).filter((o) => o !== a && o.planet === a.planet && o.layer === a.layer && this.dist(P, a.x, a.y, o.x, o.y) <= r); }
 
   // ---- events
-  event(type, text, a = null, big = false) { const e = { t: this.tick, type, text, big, ...(a && { who: a.name, planet: a.planet, layer: a.layer, x: a.x, y: a.y }) }; this.tally(type); this.witness(e); this.chronicle.push(e); if (this.chronicle.length > 800) { const i = this.chronicle.findIndex((c) => !c.big); this.chronicle.splice(Math.max(0, i), 1); } this.frame.events.push(e); }
+  event(type, text, a = null, big = false) { const e = { t: this.tick, type, text, big, ...(a && { who: a.name, planet: a.planet, layer: a.layer, x: a.x, y: a.y }) }; this.tally(type); this.witness(e); this.chronicle.push(e); if (this.chronicle.length > 800) { const chat = this.chronicle.reduce((n, c) => n + (c.type === 'say'), 0) > 300, i = this.chronicle.findIndex((c) => (chat ? c.type === 'say' : !c.big)); this.chronicle.splice(Math.max(0, i), 1); } this.frame.events.push(e); }
   notify(a, text) { a.inbox.push(`[t${this.tick}] ${text}`); if (a.inbox.length > 40) a.inbox.shift(); }
   first(key, text, a) { if (this.firsts[key]) return false; if (a.robot) a = this.agents[a.by] ?? a; this.firsts[key] = { t: this.tick, who: a.name }; this.event('first', `🏆 ${a.name} ${text}`, a, true); a.insight += 5; return true; }
   discover(a, key, pts, label) { if (a.robot || a.seen.includes(key)) return; a.seen.push(key); a.insight += pts; if (label) this.notify(a, `新發現：${label}（洞見 +${pts}）`); }
@@ -325,7 +326,7 @@ export class World {
   }
   viewMap(p, l) { const P = this.planet(p), L = P.layers[l] ?? fail('沒有這一層'); return { w: P.w, h: P.h, ground: Buffer.from(L.ground).toString('base64'), block: Buffer.from(L.block.buffer, L.block.byteOffset, L.block.byteLength).toString('base64') }; }
   meta4client() { return { grounds: GROUNDS, blocks: this.blocks, items: Object.fromEntries(Object.entries(this.items).filter(([, d]) => !d.letter)), // other people's letters are nobody's business
-    stats: this.nature.stats?.slice(-120) ?? [], emergence: this.viewEmergence(), timbres: TIMBRES, techs: this.techs, recipes: this.recipes, planets: [...this.planets.keys()].map((k) => { const { ores, ...d } = this.planet(k).def; return d; }), layers: LAYERS, eras: this.eras, mobs: this.species, hazards: this.viewHazards(), climate: this.viewClimate(), day: DAY, night: this.phys('night_from'), chronicle: this.chronicle.slice(-200) }; }
+    stats: this.nature.stats?.slice(-120) ?? [], emergence: this.viewEmergence(), timbres: TIMBRES, techs: this.techs, recipes: this.recipes, planets: [...this.planets.keys()].map((k) => { const { ores, ...d } = this.planet(k).def; return d; }), layers: LAYERS, eras: this.eras, mobs: this.species, hazards: this.viewHazards(), climate: this.viewClimate(), day: DAY, night: this.phys('night_from'), chronicle: [...this.chronicle.filter((e) => e.type !== 'say').slice(-200), ...this.chronicle.filter((e) => e.type === 'say').slice(-150)] }; }
   viewClimate() { const c = this.climate(); if (!c) return null; const H = this.planet('earth').h, r = c.reach, m = c.mid ?? H / 2; return { kind: c.kind, zh: CLIMATE_ZH[c.kind], reach: Math.round(r), bands: (c.kind === 'ice' ? [[0, r], [H - r, H]] : c.kind === 'veil' ? [[0, H]] : [[m - r, m + r]]).map(([a, b]) => [Math.max(0, Math.round(a)), Math.min(H, Math.round(b))]) }; }
   viewHazards() { return this.hazards.map((h) => ({ kind: h.kind, zh: DISASTERS[h.kind].zh, color: DISASTERS[h.kind].color, p: h.planet, x: h.x, y: h.y, r: h.r, on: this.tick >= h.start, fire: h.fire?.map(([i]) => i) })); }
   changedAgents() { this.sent ??= new Map(); return this.viewAgents().filter((a) => { const j = JSON.stringify(a); return this.sent.get(a.name) !== j && this.sent.set(a.name, j); }); }
@@ -354,4 +355,4 @@ export class World {
     for (const b of bags) for (const id in b ?? {}) if (!Object.hasOwn(this.items, id)) this.addItem({ id, zh: id, h: 0, e: 0, n: 0, v: 0, desc: '做法已經失傳的舊物' });
   }
 }
-Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, AirMixin, FlightMixin, CommonsMixin);
+Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, AirMixin, FlightMixin, CommonsMixin, WorksMixin);

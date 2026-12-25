@@ -12,7 +12,7 @@ docker compose up -d --build                        # Kafka 版
 docker compose --profile residents up -d --build    # Kafka 版 + 規則機器人居民
 ```
 
-觀戰：http://localhost:7777
+觀戰：http://localhost:7777（「作品」分頁收集全世界的曲子、書、告示和筆記，曲子可以播放）
 
 ## 公開站
 
