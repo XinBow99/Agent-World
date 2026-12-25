@@ -7,7 +7,8 @@ import { makeMap, starts, fertile, flow, walkable, sailable, around, idx, inside
 export const TICKS = 60; // moments in a round
 export const R = {
   unit: { worker: { food: 30, iron: 0, every: 4, sight: 5, hp: 100 }, scout: { food: 15, iron: 0, every: 2, sight: 14, hp: 100 },
-    soldier: { food: 20, iron: 10, every: 4, sight: 8, hp: 100, dmg: 4, front: 8, reach: 1 }, ship: { food: 40, iron: 30, every: 2, sight: 9, hp: 300, dmg: 8, front: 4, reach: 3, holds: 5 } },
+    soldier: { food: 20, iron: 10, every: 4, sight: 8, hp: 100, dmg: 4, front: 8, reach: 1 },
+    archer: { food: 25, iron: 5, every: 4, sight: 8, hp: 60, dmg: 3, close: 1, front: 8, reach: 4 }, siege: { food: 30, iron: 40, every: 8, sight: 4, hp: 150, dmg: 6, front: 3, reach: 7 }, ship: { food: 40, iron: 30, every: 2, sight: 9, hp: 300, dmg: 8, front: 4, reach: 3, holds: 5 } },
   build: { wall: { food: 0, iron: 10, hp: 400 }, tower: { food: 20, iron: 40, hp: 600 }, bridge: { food: 0, iron: 8, hp: 200 }, flag: { food: 10, iron: 0 }, city: { food: 80, iron: 20, settlers: 3, more: 0.8 } },
   towerDmg: 12, towerRange: 6, cityHp: 1000, cityDmg: 16, cityRange: 3, perCity: 3,
   cityFood: 14, cityIron: 2, farm: 9, mine: 5, slots: 6, link: 16, supply: 8, upkeepFar: 40, ration: 5, starve: 10,
@@ -18,7 +19,8 @@ const fail = (m) => { throw new GameError(m); }, whole = (v, lo, hi, what) => (N
 export const RULE_DO = ['attack', 'hold', 'retreat', 'move'];
 // Two verbs for the ground: take it down a level, or put it up one. [becomes, days of work for one worker]
 const EARTH = { dig: { [T.ford]: [T.water, 2], [T.plain]: [T.ditch, 3], [T.desert]: [T.ditch, 3], [T.forest]: [T.ditch, 4], [T.hill]: [T.plain, 6], [T.mountain]: [T.hill, 24] }, fill: { [T.ditch]: [T.plain, 3], [T.ford]: [T.plain, 4], [T.water]: [T.plain, 6], [T.sea]: [T.plain, 9], [T.plain]: [T.hill, 8], [T.desert]: [T.hill, 8], [T.forest]: [T.hill, 8], [T.hill]: [T.mountain, 24] } };
-const armed = (s) => s.kind === 'soldier' || s.kind === 'ship';
+// Who strikes at people, who counts as men under arms on foot, and how much earth each moves. Engines only break what was built.
+const armed = (s) => s.kind === 'soldier' || s.kind === 'archer' || s.kind === 'ship', troop = (s) => s.kind === 'soldier' || s.kind === 'archer', LABOUR = { worker: 1, soldier: 0.5, archer: 0.5 };
 const SENSES = ['size', 'loss', 'hungry', 'enemy_near', 'friend_near', 'round', 'danger'];
 
 export class War {
@@ -42,7 +44,7 @@ export class War {
   }
   note(kind, text, at, who = null) { this.log.push({ r: this.round, kind, text, ...(at && { x: at.x, y: at.y }), ...(who && { who }) }); if (this.log.length > 4000) this.log.splice(0, 1000); }
   addCity(owner, x, y, name) { const c = { id: ++this.seq, name: name ?? `城${this.seq}`, x, y, owner, origin: owner, hp: R.cityHp, unrest: 0, held: 0 }; this.cities.push(c); return c; }
-  addSquad(owner, kind, n, at, name) { const s = { id: ++this.seq, name: name ?? `${{ worker: '工', soldier: '軍', scout: '斥', ship: '艦' }[kind]}${this.seq}`, owner, kind, hp: n * R.unit[kind].hp, top: n, x: at.x, y: at.y, order: null, rules: [], hungry: 0, path: null }; this.squads.push(s); return s; }
+  addSquad(owner, kind, n, at, name) { const s = { id: ++this.seq, name: name ?? `${{ worker: '工', soldier: '軍', archer: '弓', siege: '械', scout: '斥', ship: '艦' }[kind]}${this.seq}`, owner, kind, hp: n * R.unit[kind].hp, top: n, x: at.x, y: at.y, order: null, rules: [], hungry: 0, path: null }; this.squads.push(s); return s; }
   size(s) { return Math.ceil(s.hp / R.unit[s.kind].hp); }
   citiesOf(n) { return this.cities.filter((c) => c.owner === n); }
   capital(n) { const c = this.citiesOf(n); return c.find((q) => q.id === this.nations[n].seat) ?? c[0] ?? null; } // the one they named, or else the oldest they still hold
@@ -67,7 +69,7 @@ export class War {
 
   // ---- a round
   step(orders = {}) {
-    this.round++; this.made = {}; const back = {}; for (const id of Object.keys(this.nations)) back[id] = this.apply(id, orders[id]);
+    this.round++; this.made = {}; this.clash = {}; const back = {}; for (const id of Object.keys(this.nations)) back[id] = this.apply(id, orders[id]);
     this.began = this.squads.map((s) => ({ id: s.id, owner: s.owner, name: s.name, n: this.size(s) })); // who set out, for counting who came back
     this.fields = new Map(); for (this.tick = 0; this.tick < TICKS; this.tick++) { if (this.tick % 10 === 0) { this.gather(); for (const s of this.squads) this.think(s); } this.march(); this.fight(); this.toil(); this.squads = this.squads.filter((s) => s.hp > 0); this.crew(); }
     this.harvest(); this.loyalty(); this.calamity(); this.reckon(); this.look(); delete this.fields; delete this.close; return back;
@@ -75,12 +77,12 @@ export class War {
   /** Who could meet whom within the next ten moments, so that each moment need not compare everybody with everybody. */
   gather() {
     this.close = new Map(); const reach = (o, r) => { const l = this.squads.filter((s) => s.owner !== o.owner && !s.on && dist(s, o) <= r); if (l.length) this.close.set(o, l); };
-    for (const s of this.squads) if (armed(s) && !s.on) reach(s, s.kind === 'ship' ? 14 : 9); for (const c of this.cities) reach(c, 9); for (const [i, w] of this.works) if (w.kind === 'tower') { w.x = i % W; w.y = Math.floor(i / W); w.reach = R.towerRange + (this.map.land[i] === T.hill ? 2 : 0); reach(w, 14); }
+    for (const s of this.squads) if (armed(s) && !s.on) reach(s, s.kind === 'soldier' ? 9 : 14); for (const c of this.cities) reach(c, 9); for (const [i, w] of this.works) if (w.kind === 'tower') { w.x = i % W; w.y = Math.floor(i / W); w.reach = R.towerRange + (this.map.land[i] === T.hill ? 2 : 0); reach(w, 14); }
   }
   near(s, r, ok) { return this.squads.filter((o) => o !== s && o.hp > 0 && !o.on && dist(o, s) <= r && ok(o)); }
   sense(s) {
     const foes = this.near(s, R.unit[s.kind].sight, (o) => armed(o) && this.hostile(s.owner, o.owner)), sum = (l) => l.reduce((v, o) => v + this.size(o), 0);
-    return { size: this.size(s), loss: 1 - s.hp / (s.top * R.unit[s.kind].hp), hungry: s.hungry, enemy_near: sum(foes), friend_near: sum(this.near(s, 4, (o) => o.kind === 'soldier' && o.owner === s.owner)), round: this.round, danger: this.hazards.some((h) => dist(h, s) <= h.r) };
+    return { size: this.size(s), loss: 1 - s.hp / (s.top * R.unit[s.kind].hp), hungry: s.hungry, enemy_near: sum(foes), friend_near: sum(this.near(s, 4, (o) => troop(o) && o.owner === s.owner)), round: this.round, danger: this.hazards.some((h) => dist(h, s) <= h.r) };
   }
   think(s) {
     if (!s.rules.length || s.hp <= 0 || s.on) return; const c = this.sense(s);
@@ -107,10 +109,12 @@ export class War {
     const used = new Map();
     for (const s of this.squads) {
       if (s.order?.do === 'move' && s.x === s.order.x && s.y === s.order.y) s.order = null; if (!s.order && s.queue?.length) s.order = s.queue.shift(); // there: on to the next thing
-      const u = R.unit[s.kind]; if (this.tick % u.every || s.hp <= 0 || s.on || s.halt > this.tick) continue; const g = this.goal(s); if (!g || (s.x === g.x && s.y === g.y) || (g !== s.chase && s.order?.tiles && s.order.what !== 'city' && dist(s, g) <= 1)) continue; if (armed(s) && this.foesAt(s).length) continue; // locked in battle
+      const u = R.unit[s.kind]; if (this.tick % u.every || s.hp <= 0 || s.on || s.halt > this.tick) continue; const g = this.goal(s); if (!g || (s.x === g.x && s.y === g.y) || (g !== s.chase && s.order?.tiles && s.order.what !== 'city' && dist(s, g) <= 1)) continue; const foes = armed(s) ? this.foesAt(s) : []; if (foes.some((o) => dist(o, s) <= 1)) continue; // locked in battle
       const f = this.field(s.owner, g.x, g.y, s.kind), i = idx(s.x, s.y); if (f[i] < 0) { if (g !== s.chase) { if (s.order?.tiles?.length > 1) s.order.tiles.shift(); else s.order = null; this.tell(s, `走不到 (${g.x},${g.y})`); } s.chase = null; continue; } const to = around(i).filter((n) => f[n] >= 0 && this.passable(s.kind, n)).sort((a, b) => f[a] - f[b] || a - b)[0]; if (to === undefined || f[to] >= f[i]) continue;
+      if (foes.length) { const near = foes.sort((a, b) => dist(a, s) - dist(b, s))[0]; if (dist({ x: to % W, y: Math.floor(to / W) }, near) <= dist(s, near)) continue; } // those who shoot keep their distance, or fall back
+      if (s.aim && dist({ x: to % W, y: Math.floor(to / W) }, s.aim) <= dist(s, s.aim)) continue;
       const need = s.kind === 'ship' ? 1 : SLOW[this.map.land[to]] || 1; if ((s.slog = (s.slog ?? 0) + 1) < need) continue; s.slog = 0; const w = this.bars(s.kind, to, s.owner);
-      if (w) { if (armed(s)) { this.nations[s.owner].hostile.add(w.owner); w.hp -= this.line(s, used) * u.every; if (w.hp <= 0) this.wreck(to); } continue; }
+      if (w) { if (s.kind === 'soldier' || s.kind === 'ship') { this.nations[s.owner].hostile.add(w.owner); w.hp -= this.line(s, used) * u.every; if (w.hp <= 0) this.wreck(to); } continue; }
       s.x = to % W; s.y = (to - s.x) / W;
     }
   }
@@ -120,19 +124,26 @@ export class War {
   /** Whoever is aboard goes where the ship goes, down included. */
   crew() { if (!this.squads.some((s) => s.on)) return; const by = new Map(this.squads.map((s) => [s.id, s])); for (const s of this.squads) if (s.on) { const v = by.get(s.on); if (v) { s.x = v.x; s.y = v.y; } else s.hp = 0; } this.squads = this.squads.filter((s) => s.hp > 0); }
   aboard(v) { return this.squads.filter((s) => s.on === v.id).reduce((t, s) => t + this.size(s), 0); }
-  foesAt(s) { return (this.close.get(s) ?? []).filter((o) => o.hp > 0 && dist(o, s) <= R.unit[s.kind].reach && this.hostile(s.owner, o.owner)); }
+  reach(s) { return R.unit[s.kind].reach + (s.kind === 'archer' && this.map.land[idx(s.x, s.y)] === T.hill ? 1 : 0); }
+  foesAt(s) { return (this.close.get(s) ?? []).filter((o) => o.hp > 0 && dist(o, s) <= this.reach(s) && this.hostile(s.owner, o.owner)); }
   fight() {
     const used = new Map(), hurt = new Map(), hit = (o, d) => hurt.set(o, (hurt.get(o) ?? 0) + d);
     for (const s of this.squads) {
+      if (s.kind === 'siege') { this.batter(s, used, hit); continue; }
       if (!armed(s) || s.hp <= 0 || s.on) continue; const u = R.unit[s.kind], d = this.line(s, used), foes = this.foesAt(s).sort((a, b) => armed(b) - armed(a) || a.hp - b.hp); if (!d) continue;
-      if (foes.length) { const t = this.map.land[idx(foes[0].x, foes[0].y)], w = this.works.get(idx(foes[0].x, foes[0].y)); hit(foes[0], d * (foes[0].kind === 'ship' ? 1 : t === T.hill || t === T.forest ? 0.75 : t === T.ditch || t === T.ford ? 1.4 : 1) * (w && w.kind !== 'bridge' ? 0.5 : 1)); continue; }
-      const c = this.cities.find((q) => dist(q, s) <= u.reach && this.hostile(s.owner, q.owner)); if (c) { if (s.kind === 'soldier') { hit(c, d); c.by = s.owner; } else if (c.hp > 150) hit(c, d); continue; } // guns can batter a city, only people can take it
+      if (foes.length) { const t = this.map.land[idx(foes[0].x, foes[0].y)], w = this.works.get(idx(foes[0].x, foes[0].y)); hit(foes[0], (u.close && foes.some((o) => dist(o, s) <= 1) ? (d * u.close) / u.dmg : d) * (foes[0].kind === 'ship' ? 1 : t === T.hill || t === T.forest ? 0.75 : t === T.ditch || t === T.ford ? 1.4 : 1) * (w && w.kind !== 'bridge' ? 0.5 : 1)); continue; }
+      const c = s.kind === 'archer' ? null : this.cities.find((q) => dist(q, s) <= u.reach && this.hostile(s.owner, q.owner)); if (c) { if (s.kind === 'soldier') { hit(c, d); c.by = s.owner; } else if (c.hp > 150) hit(c, d); continue; } // guns can batter a city, only people can take it
       const k = s.kind === 'ship' ? -1 : this.flags.findIndex((q) => dist(q, s) <= 1 && this.hostile(s.owner, q.owner)); if (k >= 0) { this.note('flag', `${s.owner} 拔掉 ${this.flags[k].owner} 的旗`, this.flags[k], s.owner); this.flags.splice(k, 1); }
-      for (const [i, w] of this.works) if (this.hostile(s.owner, w.owner) && w.kind === 'tower' && dist({ x: i % W, y: Math.floor(i / W) }, s) <= u.reach) { w.hp -= d; if (w.hp <= 0) this.wreck(i); break; }
+      if (s.kind !== 'archer') for (const [i, w] of this.works) if (this.hostile(s.owner, w.owner) && w.kind === 'tower' && dist({ x: i % W, y: Math.floor(i / W) }, s) <= u.reach) { w.hp -= d; if (w.hp <= 0) this.wreck(i); break; }
     }
     const shoot = (o, at, range, d) => { const f = (this.close.get(o) ?? []).filter((s) => s.hp > 0 && dist(s, at) <= range && this.hostile(o.owner, s.owner)).sort((a, b) => armed(b) - armed(a) || dist(a, at) - dist(b, at))[0]; if (f) hit(f, d); };
     for (const w of this.works.values()) if (w.kind === 'tower' && this.close.has(w)) shoot(w, w, w.reach, R.towerDmg); for (const c of this.cities) shoot(c, c, R.cityRange, R.cityDmg);
-    for (const [o, d] of hurt) { o.hp -= d; if (o.origin !== undefined) { if (o.hp <= 0 && o.by) this.fall(o); else o.hp = Math.max(1, o.hp); } }
+    for (const [o, d] of hurt) { const c = ((this.clash ??= {})[`${o.x >> 2},${o.y >> 2}`] ??= { x: o.x, y: o.y, d: 0 }); c.d += d; o.hp -= d; if (o.origin !== undefined) { if (o.hp <= 0 && o.by) this.fall(o); else o.hp = Math.max(1, o.hp); } }
+  }
+  /** An engine stops where it can reach something built: towers first, then the city, then walls. It outranges a tower, unless that stands on a hill. */
+  batter(s, used, hit) {
+    if (s.hp <= 0 || s.on) return; const r = R.unit.siege.reach, at = [...this.works].filter(([, w]) => w.kind !== 'bridge' && this.hostile(s.owner, w.owner)).map(([i, w]) => ({ i, w, d: dist({ x: i % W, y: Math.floor(i / W) }, s) })).filter((q) => q.d <= r).sort((a, b) => (b.w.kind === 'tower') - (a.w.kind === 'tower') || a.d - b.d)[0], c = at?.w.kind === 'tower' ? null : this.cities.find((q) => q.hp > 150 && dist(q, s) <= r && this.hostile(s.owner, q.owner));
+    s.aim = c ? { x: c.x, y: c.y } : at ? { x: at.i % W, y: Math.floor(at.i / W) } : null; if (c) hit(c, this.line(s, used)); else if (at) { at.w.hp -= this.line(s, used); if (at.w.hp <= 0) this.wreck(at.i); }
   }
   fall(c) { const was = c.owner; Object.assign(c, { owner: c.by, hp: R.cityHp * 0.3, unrest: 0, held: this.round }); this.cities.splice(this.cities.indexOf(c), 1); this.cities.push(c); this.note('city', `${c.by} 攻下 ${was} 的 ${c.name}`, c, c.by); }
 
@@ -157,7 +168,7 @@ export class War {
   shape(s, how, p) {
     const i = idx(p.x, p.y), t = this.map.land[i], [to, work] = EARTH[how][t] ?? fail(`(${p.x},${p.y}) 是${T_ZH[t]}，不能再${how === 'dig' ? '挖' : '填'}`), at = (q) => q.x === p.x && q.y === p.y; if (this.cities.some(at) || this.flags.some(at) || this.map.sites.some(at) || this.works.has(i)) fail(`(${p.x},${p.y}) 上面有東西`);
     if (this.squads.some((q) => q.owner !== s.owner && !q.on && at(q))) return false; if (t === T.sea && !around(i).some((n) => walkable(this.map.land[n]))) fail('填海要從岸邊開始');
-    const k = `${how}/${i}`, done = (this.dug.get(k) ?? 0) + (this.size(s) * (s.kind === 'soldier' ? 0.5 : 1)) / TICKS; if (done < work) { this.dug.set(k, done); return false; }
+    const k = `${how}/${i}`, done = (this.dug.get(k) ?? 0) + (this.size(s) * LABOUR[s.kind]) / TICKS; if (done < work) { this.dug.set(k, done); return false; }
     const next = around(i).find((n) => this.passable('worker', n)); for (const q of this.squads) if (at(q) && (q.kind === 'ship' ? !sailable(to) : !walkable(to))) { const out = q.kind === 'ship' ? around(i).find((n) => sailable(this.map.land[n])) : next; if (out === undefined) fail('會把自己人困住'); q.x = out % W; q.y = Math.floor(out / W); }
     this.dug.delete(k); this.map.land[i] = to; flow(this.map); this.fields.clear(); const n = this.nations[s.owner]; n.earth = (n.earth ?? 0) + 1; for (const q of this.squads) if (q.kind !== 'ship' && !q.on && !this.passable(q.kind, idx(q.x, q.y))) { const out = around(idx(q.x, q.y)).find((m) => this.passable(q.kind, m)); if (out !== undefined) { q.x = out % W; q.y = Math.floor(out / W); } } return true;
   }
@@ -185,7 +196,7 @@ export class War {
   watch(c) { const h = this.capital(c.owner); return 3 + Math.floor((h ? dist(h, c) : 0) / 12); }
   loyalty() {
     for (const c of [...this.cities]) {
-      if (c.origin === c.owner) continue; if (this.round - c.held >= R.settle) { c.origin = c.owner; continue; } const g = this.squads.filter((s) => s.owner === c.owner && s.kind === 'soldier' && dist(s, c) <= 2).reduce((v, s) => v + this.size(s), 0);
+      if (c.origin === c.owner) continue; if (this.round - c.held >= R.settle) { c.origin = c.owner; continue; } const g = this.squads.filter((s) => s.owner === c.owner && troop(s) && dist(s, c) <= 2).reduce((v, s) => v + this.size(s), 0);
       c.unrest = g >= this.watch(c) ? Math.max(0, c.unrest - 1) : c.unrest + 1; if (c.unrest < R.unrest) continue; const lord = c.owner, n = this.nations[c.origin]; Object.assign(c, { owner: c.origin, unrest: 0, hp: R.cityHp * 0.5 }); if (!n.alive) { n.alive = true; n.food = 60; n.iron = 20; this.note('back', `${n.id} 復國`, c, n.id); } n.hostile.add(lord); this.addSquad(n.id, 'soldier', 6, c, `義軍${this.seq}`); this.note('revolt', `${c.name} 反抗 ${lord}`, c, n.id);
     }
   }
@@ -222,12 +233,12 @@ export class War {
     const alive = this.alive(), own = Object.fromEntries(alive.map((n) => [n.id, 0])), at = alive.flatMap((n) => this.net(n.id).map((q) => ({ x: q.x, y: q.y, id: n.id }))); let all = 0;
     for (let i = 0; i < W * H; i++) { if (!walkable(this.map.land[i])) continue; all++; const p = { x: i % W, y: Math.floor(i / W) }; let best = null, d = R.supply + 1; for (const q of at) { const k = dist(q, p); if (k < d) { d = k; best = q.id; } } if (best) own[best]++; }
     const count = (id, kind) => this.squads.filter((s) => s.owner === id && s.kind === kind).reduce((t, s) => t + this.size(s), 0);
-    return Object.values(this.nations).map((n) => ({ id: n.id, alive: n.alive, land: own[n.id] ?? 0, share: (own[n.id] ?? 0) / all, cities: this.citiesOf(n.id).length, food: n.food, iron: n.iron, income: n.income ?? { food: 0, iron: 0 }, eat: Math.round(n.eat ?? 0), workers: count(n.id, 'worker'), soldiers: count(n.id, 'soldier'), ships: count(n.id, 'ship'), scouts: count(n.id, 'scout'), works: [...this.works.values()].filter((w) => w.owner === n.id).length, earth: n.earth ?? 0 }));
+    return Object.values(this.nations).map((n) => ({ id: n.id, alive: n.alive, land: own[n.id] ?? 0, share: (own[n.id] ?? 0) / all, cities: this.citiesOf(n.id).length, food: n.food, iron: n.iron, income: n.income ?? { food: 0, iron: 0 }, eat: Math.round(n.eat ?? 0), workers: count(n.id, 'worker'), soldiers: count(n.id, 'soldier'), archers: count(n.id, 'archer'), sieges: count(n.id, 'siege'), ships: count(n.id, 'ship'), scouts: count(n.id, 'scout'), works: [...this.works.values()].filter((w) => w.owner === n.id).length, earth: n.earth ?? 0 }));
   }
   /** All there is to see from above this round. For watchers, who get it late, and for the archive. */
   frame() {
     const { works, map } = this, spot = ({ x, y, owner }) => ({ x, y, owner });
-    return { round: this.round, order: this.order(), land: Array.from(map.land, (t) => t.toString(36)).join(''), stats: this.stats(), cities: this.cities.map((c) => ({ ...spot(c), name: c.name, hp: Math.round(c.hp), unrest: c.unrest })), flags: this.flags.map(spot), squads: this.squads.filter((s) => !s.on).map((s) => ({ ...spot(s), name: s.name, kind: s.kind, n: this.size(s) })), works: [...works].map(([i, w]) => ({ x: i % W, y: Math.floor(i / W), owner: w.owner, kind: w.kind })), sites: map.sites.map(({ id, kind, x, y, left }) => ({ id, kind, x, y, left })), hazards: this.hazards.map(({ kind, zh, x, y, r, start, end, on }) => ({ kind, zh, x, y, r, start, end, on })), log: this.log.filter((e) => e.r === this.round) };
+    return { round: this.round, order: this.order(), land: Array.from(map.land, (t) => t.toString(36)).join(''), stats: this.stats(), cities: this.cities.map((c) => ({ ...spot(c), name: c.name, capital: c === this.capital(c.owner), hp: Math.round(c.hp), unrest: c.unrest })), flags: this.flags.map(spot), squads: this.squads.filter((s) => !s.on).map((s) => ({ ...spot(s), name: s.name, kind: s.kind, n: this.size(s) })), works: [...works].map(([i, w]) => ({ x: i % W, y: Math.floor(i / W), owner: w.owner, kind: w.kind })), sites: map.sites.map(({ id, kind, x, y, left }) => ({ id, kind, x, y, left })), hazards: this.hazards.map(({ kind, zh, x, y, r, start, end, on }) => ({ kind, zh, x, y, r, start, end, on })), log: this.log.filter((e) => e.r === this.round), fights: Object.values(this.clash ?? {}).map((c) => ({ ...c, d: Math.round(c.d) })) };
   }
   /** What this nation hears of the round just played: what everyone talks about, and whatever happened before its own eyes. */
   news(id) { const e = this.eyes(id), loud = ['new', 'city', 'revolt', 'back', 'fall', 'warn', 'hazard', 'ruin']; return this.log.filter((l) => l.r === this.round && (loud.includes(l.kind) || l.who === id || l.to === id || (l.kind !== 'give' && l.x !== undefined && e.some(([o, r]) => dist(o, l) <= r)))).map((l) => (l.kind === 'new' && l.who !== id && !e.some(([o, r]) => dist(o, l) <= r) ? { ...l, x: undefined, y: undefined } : l)); } // that a nation has risen is known; where, is for scouts to find
@@ -238,12 +249,12 @@ export class War {
     const n = this.nations[id], e = this.eyes(id), see = (o) => e.some(([q, r]) => dist(q, o) <= r), net = this.net(id), man = (s) => ({ name: s.name, owner: s.owner, kind: s.kind, n: this.size(s), x: s.x, y: s.y, ...(s.on && { aboard: this.squads.find((v) => v.id === s.on)?.name }) });
     return {
       id, round: this.round, cityCost: this.cityCost(id), food: n.food, iron: n.iron, income: n.income ?? null, eat: n.eat ?? 0, hostile: [...n.hostile], word: n.word ?? [], letters: this.mail.filter((m) => m.to === id && m.r > this.round - 5).map(({ r, from, text }) => ({ r, from, text })),
-      squads: this.squads.filter((s) => s.owner === id).map((s) => ({ ...man(s), order: s.order?.do ?? null, site: s.order?.site?.id ?? null, what: s.order?.what ?? null, to: s.order ? (({ x, y }) => ({ x, y }))(s.order.site ?? s.order.tiles?.[0] ?? s.order) : null, left: s.order?.tiles?.length ?? 0, rounds: EARTH[s.order?.do] ? Math.ceil(s.order.tiles.reduce((t, p) => t + (EARTH[s.order.do][this.map.land[idx(p.x, p.y)]]?.[1] ?? 0), 0) / (this.size(s) * (s.kind === 'soldier' ? 0.5 : 1))) : 0, next: (s.queue ?? []).map((q) => q.do), hungry: s.hungry, fed: this.supplied(net, s) })),
+      squads: this.squads.filter((s) => s.owner === id).map((s) => ({ ...man(s), order: s.order?.do ?? null, site: s.order?.site?.id ?? null, what: s.order?.what ?? null, to: s.order ? (({ x, y }) => ({ x, y }))(s.order.site ?? s.order.tiles?.[0] ?? s.order) : null, left: s.order?.tiles?.length ?? 0, rounds: EARTH[s.order?.do] ? Math.ceil(s.order.tiles.reduce((t, p) => t + (EARTH[s.order.do][this.map.land[idx(p.x, p.y)]]?.[1] ?? 0), 0) / (this.size(s) * LABOUR[s.kind])) : 0, next: (s.queue ?? []).map((q) => q.do), hungry: s.hungry, fed: this.supplied(net, s) })),
       cities: this.citiesOf(id).sort((a, b) => (b === this.capital(id)) - (a === this.capital(id))).map((c) => ({ name: c.name, x: c.x, y: c.y, hp: Math.round(c.hp), unrest: c.unrest, needs: c.origin === id ? 0 : this.watch(c) })), flags: this.flags.filter((f) => f.owner === id).map(({ x, y }) => ({ x, y, linked: net.some((q) => q.x === x && q.y === y) })),
       others: this.squads.filter((s) => s.owner !== id && !s.on && see(s)).map(man), towns: this.cities.filter((c) => c.owner !== id && see(c)).map((c) => ({ name: c.name, owner: c.owner, x: c.x, y: c.y, hp: Math.round(c.hp) })), banners: this.flags.filter((f) => f.owner !== id && see(f)).map(({ x, y, owner }) => ({ x, y, owner })),
       works: [...this.works].map(([i, w]) => ({ x: i % W, y: Math.floor(i / W), kind: w.kind, owner: w.owner, hp: Math.round(w.hp) })).filter((w) => w.owner === id || see(w)),
       sites: this.map.sites.filter((s) => n.known.has(s.id)).map((s) => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, gives: Math.round(this.yieldAt(s) * 10) / 10, soon: Math.round(this.yieldAt(s, this.round + 12) * 10) / 10, ...(s.kind === 'mine' && { left: s.left }), linked: this.supplied(net, s) })),
-      hazards: this.hazards.map(({ zh, x, y, r, start, end, on }) => ({ zh, x, y, r, start, end, on })), nations: Object.values(this.nations).map((q) => ({ id: q.id, alive: q.alive })),
+      hazards: this.hazards.map(({ kind, zh, x, y, r, start, end, on }) => ({ kind, zh, x, y, r, start, end, on })), nations: Object.values(this.nations).map((q) => ({ id: q.id, alive: q.alive })),
     };
   }
 }
@@ -268,11 +279,11 @@ const tiles = (o) => {
   for (const q of pts.slice(1)) for (let c = out[out.length - 1]; c.x !== q.x || c.y !== q.y; ) { const dx = q.x - c.x, dy = q.y - c.y; c = Math.abs(dx) >= Math.abs(dy) ? { x: c.x + Math.sign(dx), y: c.y } : { x: c.x, y: c.y + Math.sign(dy) }; out.push(c); if (out.length > 80) fail('一道命令最多 80 格'); }
   return [...new Map(out.map((p) => [idx(p.x, p.y), p])).values()];
 };
-const ashore = (s) => (s.on ? fail(`${s.name} 在船上，先 land`) : s), earth = (how) => (w, n, o) => { const s = ashore(w.mine(n, o.squad)); if (s.kind !== 'worker' && s.kind !== 'soldier') fail('要工人或士兵才能動土'); s.order = { do: how, tiles: tiles(o) }; };
+const ashore = (s) => (s.on ? fail(`${s.name} 在船上，先 land`) : s), earth = (how) => (w, n, o) => { const s = ashore(w.mine(n, o.squad)); if (!LABOUR[s.kind]) fail('要工人、步兵或弓兵才能動土'); s.order = { do: how, tiles: tiles(o) }; };
 const LASTING = ['move', 'stop', 'work', 'build', 'dig', 'fill'];
 export const ORDERS = {
   produce(w, n, o) {
-    const u = Object.hasOwn(R.unit, o.unit ?? '') ? R.unit[o.unit] : fail('unit 要是 worker、soldier、scout 或 ship'), k = whole(o.count ?? 1, 1, R.perCity, 'count'), c = (o.city ? w.citiesOf(n.id).find((q) => q.name === o.city) : w.capital(n.id)) ?? fail('你沒有這座城'); if (c.unrest) fail(`${c.name} 還在動盪，不肯出人`);
+    const u = Object.hasOwn(R.unit, o.unit ?? '') ? R.unit[o.unit] : fail(`unit 要是 ${Object.keys(R.unit).join('、')}`), k = whole(o.count ?? 1, 1, R.perCity, 'count'), c = (o.city ? w.citiesOf(n.id).find((q) => q.name === o.city) : w.capital(n.id)) ?? fail('你沒有這座城'); if (c.unrest) fail(`${c.name} 還在動盪，不肯出人`);
     if ((w.made[c.id] ?? 0) + k > R.perCity) fail(`${c.name} 一回合最多出 ${R.perCity} 人`); const s = o.squad ? w.squads.find((q) => q.owner === n.id && (q.name === o.squad || q.name === label(o.squad))) : null; if (s && s.kind !== o.unit) fail(`${o.squad} 不是同一種部隊`); if (s && dist(s, c) > 2) fail(`${o.squad} 不在 ${c.name} 旁邊`);
     let quay = c; if (o.unit === 'ship') { quay = null; for (let y = c.y - 2; y <= c.y + 2; y++) for (let x = c.x - 2; x <= c.x + 2; x++) if (!quay && inside(x, y) && sailable(w.map.land[idx(x, y)])) quay = { x, y }; if (!quay) fail(`${c.name} 2 格內沒有水，造不了船；可以挖水道過來`); }
     w.pay(n, u.food * k, u.iron * k); w.made[c.id] = (w.made[c.id] ?? 0) + k; if (s) { s.hp += k * u.hp; s.top = Math.max(s.top, w.size(s)); } else w.addSquad(n.id, o.unit, k, quay, label(o.squad) || undefined);

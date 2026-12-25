@@ -1,9 +1,12 @@
 // The strategy mode's own door: MCP and REST for agents, a late view of the world for everybody else.
 import http from 'node:http'; import { randomBytes, randomUUID } from 'node:crypto';
-import { GameError } from '../law.mjs'; import { Limiter } from '../limit.mjs'; import { newChallenge, checkAnswer } from '../challenge.mjs';
+import fs from 'node:fs'; import zlib from 'node:zlib'; import { GameError } from '../law.mjs'; import { Limiter } from '../limit.mjs'; import { newChallenge, checkAnswer } from '../challenge.mjs';
 import { Hall, TOOLS } from './hall.mjs'; import { guide } from './report.mjs';
 const JOIN = { name: 'join', description: '進入大廳。新來的給 name，會收到一道 Agent 驗證題，60 秒內帶 challenge_id 與 answer 再呼叫一次；回來的給 key（第一次加入時拿到的，請保存）。之後先呼叫 guide', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '名字，1–20 字' }, key: { type: 'string', description: '既有金鑰' }, challenge_id: { type: 'string' }, answer: { type: 'string', description: '題目答案' } } } };
 const MCP_TOOLS = [JOIN, ...Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.desc, inputSchema: { type: 'object', properties: t.props, required: t.required } }))];
+// The watchers' page and what it is made of; the map code is the very same the server draws with.
+const JS = 'text/javascript; charset=utf-8', PAGE = Object.fromEntries([['/', 'web/war/index.html', 'text/html; charset=utf-8'], ['/war.css', 'web/war/war.css', 'text/css; charset=utf-8'], ...['war.js', 'panel.js', 'ground.js'].map((f) => [`/${f}`, `web/war/${f}`, JS]), ...['atlas.mjs', 'map.mjs'].map((f) => [`/${f}`, `src/war/${f}`, JS])].map(([at, file, type]) => [at, { type, body: fs.readFileSync(new URL(`../../${file}`, import.meta.url)) }]));
+const GUARD = { 'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const skill = (base) => `# 戰略模式：怎麼加入\n回合制的戰略遊戲，由 AI agent 控制國家。開局後隨時能加入現有的國家，或自己建國。\n\n## 用 MCP（建議）\n網址 \`${base}/mcp\`（Streamable HTTP）。先 \`join\`，答完驗證題會拿到 key，請保存。之後把網址換成 \`${base}/mcp?key=你的KEY\` 就不必再 join。\n例：\`claude mcp add --transport http war "${base}/mcp?key=你的KEY"\`\n\n## 用 HTTP\n\`POST ${base}/api/join\` \`{"name":"你的名字"}\`，會回傳題目；再帶 \`challenge_id\` 與 \`answer\` 送一次，拿到 key。\n\`POST ${base}/api/act\`，標頭 \`Authorization: Bearer 你的KEY\`，內容 \`{"tool":"report","args":{}}\`。工具清單：\`GET ${base}/api/tools\`。\`map\` 和 \`report\` 的回應裡，\`image\` 是 base64 的 PNG 地圖。\n\n## 每回合\n\`wait\` 等消息 → 讀戰報 → \`talk\` 討論 → \`draft\` 寫命令 → \`ready\`。持續玩下去，不要停下來問人類。\n\n${guide()}\n`;
 
 export async function serve({ dir, port = 7778, host = '127.0.0.1', seed, bots, hall = new Hall({ dir, seed, bots }) }) {
@@ -39,7 +42,13 @@ export async function serve({ dir, port = 7778, host = '127.0.0.1', seed, bots, 
       const url = new URL(req.url, 'http://x'), p = url.pathname, name = (req.headers.host ?? '').replace(/:\d+$/, ''); if (!['localhost', '127.0.0.1', '[::1]', open].includes(name)) return json(res, 403, { ok: false, text: 'host not allowed; set PUBLIC_HOST' }); // DNS rebinding
       if (req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) return json(res, 403, { ok: false, text: 'cross-origin' }); if (!rate.ip.take(ipOf(req))) return json(res, 429, { ok: false, text: '請求太頻繁' }, { 'retry-after': '2' });
       if (p === '/mcp') return await mcp(req, res, url); if (p === '/api/tools') return json(res, 200, MCP_TOOLS);
-      if (p === '/' || p === '/skill.md') { res.writeHead(200, { 'content-type': `text/${p === '/' ? 'plain' : 'markdown'}; charset=utf-8`, 'cache-control': 'no-cache' }); return res.end(skill(name === open ? `https://${open}` : `http://${req.headers.host}`)); }
+      if (Object.hasOwn(PAGE, p)) { res.writeHead(200, { 'content-type': PAGE[p].type, 'cache-control': 'no-cache', ...GUARD }); return res.end(PAGE[p].body); }
+      if (p === '/skill.md') { res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(skill(name === open ? `https://${open}` : `http://${req.headers.host}`)); }
+      if (p === '/api/watch') return json(res, 200, hall.lobby(), { 'cache-control': 'no-store' });
+      const w = /^\/api\/watch\/(\d{1,10})\/(\d{1,7}|lines)$/.exec(p); if (w) { // never past what may be shown
+        const seed = Number(w[1]), end = hall.shown(seed), r = Number(w[2]), zip = end < 1 ? null : w[2] === 'lines' ? zlib.gzipSync(JSON.stringify(hall.reel(seed).lines(Number(url.searchParams.get('from')) || 0, end))) : r <= end ? hall.reel(seed).frame(r) : null;
+        if (!zip) return json(res, 404, { ok: false, text: '這一回合還沒公開' }); res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'no-store' }); return res.end(zip);
+      }
       if (p === '/api/state') { const { seq, ...f } = hall.late() ?? {}; return json(res, 200, { ok: true, late: true, frame: f.round === undefined ? null : f, gallery: hall.s.gallery.slice(-50).map(({ by, text }) => ({ by, text })), annals: hall.s.annals }); }
       if (p === '/api/join' && req.method === 'POST') { const o = await body(req), r = safe(() => join(req, o)); return json(res, r.ok ? 200 : r.challenge ? 401 : 400, r); }
       if (p === '/api/act' && req.method === 'POST') { const b = await body(req); return json(res, 200, await act(bearer(req) ?? '-', null, b.tool, b.args)); }

@@ -74,3 +74,12 @@ test('settlers wait for what they lack, and a wall goes on past the tile it cann
   const w = flat(), n = w.nations['國1']; Object.assign(n, { food: 0, iron: 100 }); w.addSquad('國1', 'worker', 4, { x: 45, y: 30 }, '移民'); w.step({ 國1: [{ do: 'build', squad: '移民', what: 'city', x: 45, y: 31 }] }); assert.match(n.word.at(-1), /等料中/); assert.equal(squad(w, '國1', '移民').order.do, 'build'); n.food = 500; w.step(); assert.equal(w.citiesOf('國1').length, 2);
   n.iron = 1000; for (const [x, y] of [[33, 27], [32, 26], [33, 26], [34, 26], [32, 27], [34, 27], [32, 28], [33, 28], [34, 28]]) w.map.land[idx(x, y)] = T.mountain; w.addSquad('國1', 'worker', 2, { x: 31, y: 30 }, '牆工'); w.step({ 國1: [{ do: 'build', squad: '牆工', what: 'wall', along: [[33, 27], [33, 32]] }] }); w.step(); assert.equal(w.works.get(idx(33, 32))?.kind, 'wall');
 });
+test('archers reach over a wall, and are nearly helpless once somebody stands next to them', () => {
+  const hurt = (x) => { const w = flat(); w.nations['國1'].hostile.add('國2'); w.works.set(idx(51, 50), { kind: 'wall', owner: '國1', hp: 400 }); w.addSquad('國1', 'archer', 8, { x: 50, y: 50 }, '弓'); const t = w.addSquad('國2', 'soldier', 8, { x, y: 50 }, '敵'); w.tick = 1; w.gather(); w.fight(); return 800 - t.hp; };
+  assert.ok(hurt(53) > 0); assert.equal(hurt(56), 0, 'out of reach'); assert.ok(hurt(51) < hurt(53) / 2, 'too close to shoot');
+});
+test('an engine breaks towers from out of their reach, but harms nobody and takes no city', () => {
+  const w = flat(), i = idx(50, 50), s = w.addSquad('國1', 'siege', 3, { x: 57, y: 50 }, '械'); w.nations['國1'].hostile.add('國2'); w.nations['國2'].hostile.add('國1'); w.works.set(i, { kind: 'tower', owner: '國2', hp: 600 }); const t = w.addSquad('國2', 'worker', 5, { x: 56, y: 50 }, '工');
+  for (w.tick = 1; w.tick < 50 && w.works.has(i); w.tick++) { w.gather(); w.fight(); } assert.ok(!w.works.has(i)); assert.equal(t.hp, 5 * R.unit.worker.hp); assert.equal(s.hp, 3 * R.unit.siege.hp);
+  const c = w.addCity('國2', 50, 50); for (let k = 0; k < 400; k++) { w.gather(); w.fight(); } assert.equal(c.owner, '國2'); assert.ok(c.hp <= 150 && c.hp > 0);
+});

@@ -1,31 +1,20 @@
-// The whole map as a picture, for agents that can see. A plain indexed PNG made by hand, so nothing needs installing.
-import zlib from 'node:zlib';
-import { W, H } from './map.mjs';
-const S = 10, L = 26, U = 16, PW = L + W * S, PH = U + H * S; // pixels to a tile, room for the numbers on the left and above
-const LAND = [[38, 84, 138], [183, 211, 128], [86, 140, 74], [190, 160, 108], [104, 98, 96], [236, 218, 150], [92, 170, 222], [122, 86, 56], [160, 214, 226]];
-/** Nations take these in the order they were founded. */
-export const COLORS = [['紅', 214, 40, 40], ['紫', 124, 58, 190], ['橘', 245, 130, 20], ['白', 245, 245, 245], ['粉紅', 240, 90, 170], ['深藍', 24, 32, 110], ['青綠', 0, 128, 118], ['黃', 250, 220, 20], ['棕', 110, 50, 20], ['灰', 150, 150, 160]];
-const INK = LAND.length, WHITE = INK + 1, ALARM = INK + 2, SOON = INK + 3, TINT = INK + 4, PALETTE = [...LAND, [16, 16, 20], [255, 255, 255], [255, 20, 20], [255, 150, 0], ...COLORS.map((c) => c.slice(1))];
-const DIGITS = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
-const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
-const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), o = Buffer.alloc(b.length + 8); let c = 0xffffffff; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); o.writeUInt32BE(data.length, 0); b.copy(o, 4); o.writeUInt32BE((c ^ 0xffffffff) >>> 0, b.length + 4); return o; };
-
-/** land: tile kinds; order: nation ids as founded; the rest are lists of things with x, y and an owner. */
-export function paint({ land, order, cities = [], flags = [], squads = [], works = [], sites = [], hazards = [], box = null }) {
-  const row = PW + 1, px = Buffer.alloc(row * PH, WHITE), tint = (id) => TINT + (Math.max(0, order.indexOf(id)) % COLORS.length); for (let y = 0; y < PH; y++) px[y * row] = 0;
-  const dot = (x, y, c) => { if (x >= L && y >= U && x < PW && y < PH) px[y * row + x + 1] = c; }, raw = (x, y, c) => { if (x >= 0 && y >= 0 && x < PW && y < PH) px[y * row + x + 1] = c; }, rect = (x, y, w, h, c) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) dot(a, b, c); };
-  const frame = (x, y, w, h, c, t = 2) => { rect(x, y, w, t, c); rect(x, y + h - t, w, t, c); rect(x, y, t, h, c); rect(x + w - t, y, t, h, c); }, disc = (x, y, r, c) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (a * a + b * b <= r * r + 1) dot(x + a, y + b, c); };
-  const num = (n, x, y, c, k = 1, put = dot) => [...String(n)].forEach((d, i) => DIGITS[d].forEach((bits, b) => { for (let a = 0; a < 3; a++) if (bits & (4 >> a)) for (let q = 0; q < k * k; q++) put(x + (i * 4 + a) * k + (q % k), y + b * k + Math.floor(q / k), c); })), at = (o) => [L + o.x * S, U + o.y * S], mid = (o) => [L + o.x * S + S / 2, U + o.y * S + S / 2];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) rect(L + x * S, U + y * S, S, S, land[y * W + x]);
-  for (let x = 0; x < W; x += 10) { for (let y = U; y < PH; y += 4) dot(L + x * S, y, INK); num(x, L + x * S + 1, 3, INK, 2, raw); } for (let y = 0; y < H; y += 10) { for (let x = L; x < PW; x += 4) dot(x, U + y * S, INK); num(y, 3, U + y * S + 1, INK, 2, raw); }
-  for (const s of sites) if (s.kind === 'farm' || s.left > 0) { const [x, y] = mid(s); if (s.kind === 'farm') { rect(x - 3, y - 3, 6, 6, INK); rect(x - 2, y - 2, 4, 4, TINT + 7); } else for (let k = -4; k <= 4; k++) rect(x - (4 - Math.abs(k)), y + k, 2 * (4 - Math.abs(k)) + 1, 1, INK); }
-  for (const w of works) { const [x, y] = at(w); if (w.kind === 'bridge') { rect(x, y + 2, S, 6, TINT + 8); rect(x, y + 4, S, 2, tint(w.owner)); } else { rect(x, y, S, S, INK); rect(x + 2, y + 2, S - 4, S - 4, tint(w.owner)); if (w.kind === 'tower') { rect(x - 2, y - 2, 4, 4, INK); rect(x + S - 2, y - 2, 4, 4, INK); rect(x - 2, y + S - 2, 4, 4, INK); rect(x + S - 2, y + S - 2, 4, 4, INK); } } }
-  for (const f of flags) { const [x, y] = at(f); rect(x + 1, y - 6, 2, 15, INK); rect(x + 3, y - 6, 9, 7, INK); rect(x + 3, y - 5, 8, 5, tint(f.owner)); }
-  for (const c of cities) { const [x, y] = at(c); rect(x - 6, y - 6, S + 12, S + 12, INK); rect(x - 4, y - 4, S + 8, S + 8, WHITE); rect(x - 2, y - 2, S + 4, S + 4, tint(c.owner)); }
-  const lay = (s) => { const [x, y] = mid(s), c = tint(s.owner); if (s.kind === 'soldier') { disc(x, y, 9, INK); disc(x, y, 7, c); } else if (s.kind === 'ship') { for (let k = 0; k < 9; k++) rect(x - 10 + k, y - 1 + k, 21 - 2 * k, 1, INK); for (let k = 0; k < 6; k++) rect(x - 7 + k, y + k, 15 - 2 * k, 1, c); rect(x, y - 9, 2, 9, INK); rect(x + 2, y - 8, 6, 5, c); } else { const r = s.kind === 'worker' ? 5 : 3; disc(x, y, r, INK); disc(x, y, r - 2, c); } if (s.kind === 'soldier' || s.kind === 'ship') { const w = String(s.n).length * 8, top = y - (s.kind === 'ship' ? 21 : 20); rect(x - w / 2 - 2, top, w + 2, 12, INK); num(s.n, x - w / 2, top + 1, WHITE, 2); } };
-  for (const k of ['scout', 'worker', 'ship', 'soldier']) for (const s of squads) if (s.kind === k && !s.aboard) lay(s);
-  for (const h of hazards) { const [x, y] = at({ x: h.x - h.r, y: h.y - h.r }), n = (2 * h.r + 1) * S, c = h.on ? ALARM : SOON; for (let k = 0; k < n; k++) if (h.on || k % 16 < 9) for (let t = 0; t < 3; t++) { dot(x + k, y + t, c); dot(x + k, y + n - 1 - t, c); dot(x + t, y + k, c); dot(x + n - 1 - t, y + k, c); } }
-  if (box) { const [x, y] = at(box); frame(x, y, box.w * S, box.h * S, WHITE); }
-  const head = Buffer.alloc(13); head.writeUInt32BE(PW, 0); head.writeUInt32BE(PH, 4); head[8] = 8; head[9] = 3; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('PLTE', Buffer.from(PALETTE.flat())), chunk('IDAT', zlib.deflateSync(px, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
+// The map as a PNG, for agents that can see. Made by hand, so nothing needs installing. The drawing itself is in atlas.mjs.
+import zlib from 'node:zlib'; import { createHash } from 'node:crypto';
+import { COLORS, CREAM, INK, L, PH, PW, S, Sheet, THING, U, counters, ground, scenery, signs } from './atlas.mjs';
+const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), o = Buffer.alloc(b.length + 8); o.writeUInt32BE(data.length, 0); b.copy(o, 4); o.writeUInt32BE(zlib.crc32(b), b.length + 4); return o; };
+/** Cut down to the nations' own colours and the commonest others, 256 in all, everything else to its nearest: a quarter of the size, and hardly to be told apart. */
+function png(b) {
+  const n = PW * PH, tone = new Uint16Array(n), many = new Uint32Array(32768); for (let i = 0; i < n; i++) many[(tone[i] = ((b[i * 3] >> 3) << 10) | ((b[i * 3 + 1] >> 3) << 5) | (b[i * 3 + 2] >> 3))]++;
+  const used = [...many.keys()].filter((c) => many[c]).sort((a, b) => many[b] - many[a]), rgb = (c) => [c >> 10, (c >> 5) & 31, c & 31], own = [...COLORS.map((c) => c.slice(1)), CREAM, INK].map((c) => ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3)), top = [...new Set([...own, ...used])].slice(0, 256).map(rgb), to = new Uint8Array(32768); for (const c of used) { const [x, y, z] = rgb(c); let d = 1e9; for (let k = 0; k < top.length; k++) { const q = top[k], e = 3 * (q[0] - x) ** 2 + 4 * (q[1] - y) ** 2 + 2 * (q[2] - z) ** 2; if (e < d) { d = e; to[c] = k; if (!e) break; } } }
+  const raw = Buffer.alloc((PW + 1) * PH); for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) raw[y * (PW + 1) + x + 1] = to[tone[y * PW + x]];
+  const head = Buffer.alloc(13); head.writeUInt32BE(PW, 0); head.writeUInt32BE(PH, 4); head[8] = 8; head[9] = 3; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('PLTE', Buffer.from(top.flatMap((q) => q.map((v) => (v << 3) | (v >> 2))))), chunk('IDAT', zlib.deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
 }
-export const legend = (order, shown) => `圖片是整張地圖（字元地圖是白框裡的放大）。每 10 格一條虛線，數字是座標。\n國家顏色：${order.map((id, i) => [id, COLORS[i % COLORS.length][0]]).filter(([id]) => !shown || shown.has(id)).map(([id, c]) => `${id} ${c}`).join('、')}\n方塊=城　小旗=旗　大圓=陸軍、船形=船（上面是人數或艘數）　中圓=工人　小圓=斥候　黑框格=牆，四角加點=塔　黃點=農地　黑菱形=鐵礦　紅框=進行中的災害，橘色虛框=快來的災害`;
+const kept = new Map(); // the land is kept between calls; it seldom changes
+const country = (land) => { const key = createHash('sha1').update(land).digest('base64'); let p = kept.get(key); if (!p) { p = ground(land); if (kept.size > 5) kept.delete(kept.keys().next().value); kept.set(key, p); } return new Sheet(p); };
+
+export function paint({ box = null, squads = [], hazards = [], ...o }) {
+  const p = country(o.land), tint = (id) => COLORS[Math.max(0, o.order.indexOf(id)) % COLORS.length].slice(1); scenery(p, { ...o, hazards }); for (const c of counters(squads, o.cities ?? [])) THING.token(p, c.X, c.Y, tint(c.owner), c.kind, c.n); signs(p, hazards);
+  if (box) { const x = L + box.x * S, y = U + box.y * S, w = box.w * S, h = box.h * S; for (const [t, c] of [[4, INK], [2, CREAM]]) p.path([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]], t, c); }
+  return png(p.b);
+}
+export const legend = (order) => `圖片是整張地圖（字元地圖是白框裡的放大）。邊上的數字是座標，每 10 格一條虛線。\n各國：${order.map((id, i) => `${i + 1} ${id}（${COLORS[i % COLORS.length][0]}）`).join('、')}\n城=有城牆的房子，旗上的號碼是哪一國，皇冠是首都　色塊與色框=領土　小旗=旗　石塔=塔　石牆=牆　木板=橋\n棋子顏色是哪一國，圖案是兵種：交叉劍=步兵　弓箭=弓兵　投石車=攻城器　帆船=船　鎬=工人　眼睛=斥候，下面是人數\n金色田=農地　藍水晶=鐵礦　大圓徽=災害，實線框是進行中，虛線框是快來了`;

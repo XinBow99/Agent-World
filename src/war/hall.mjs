@@ -5,13 +5,13 @@ import { GameError } from '../law.mjs';
 import { War, R } from './world.mjs';
 import { brain, STYLES } from './bots.mjs';
 import { report, draw, picture, guide, spectate } from './report.mjs';
-import { W, H } from './map.mjs';
+import { W, H } from './map.mjs'; import { Reel } from './reel.mjs';
 export const AWAY = 5 * 60e3, LATE = 5, WAIT = 45e3; // unheard from for this long: passed over. Watchers see this many rounds late.
 const fail = (m) => { throw new GameError(m); }, clean = (v, n) => String(v ?? '').replace(/[^\P{C}\n]/gu, '').trim().slice(0, n);
 
 export class Hall {
   constructor({ dir = null, seed = 1, bots = 0, now = Date.now } = {}) {
-    Object.assign(this, { dir, now, waiters: new Set(), minds: new Map() }); if (dir) fs.mkdirSync(dir, { recursive: true }); this.file = dir && path.join(dir, 'hall.bin');
+    Object.assign(this, { dir, now, waiters: new Set(), minds: new Map(), reels: new Map() }); if (dir) fs.mkdirSync(dir, { recursive: true }); this.file = dir && path.join(dir, 'hall.bin');
     const f = this.file && [this.file, `${this.file}.bak`].find((p) => fs.existsSync(p)); if (f) { this.s = v8.deserialize(fs.readFileSync(f)); War.wake(this.s.war); } else { this.s = { agents: new Map(), bots, seq: 0, annals: [], gallery: [] }; this.fresh(seed); }
     this.booted = now(); // nobody is blamed for the time the hall itself was closed
   }
@@ -39,11 +39,19 @@ export class Hall {
     for (const n of w.alive()) { const st = this.state(n.id); if (st === 'bot') orders[n.id] = this.mind(n.id)(w.view(n.id)); else if (st === 'ready') orders[n.id] = this.room(n.id).draft.map((d) => d.order); }
     const mail = w.mail.length, back = w.step(orders), now = new Map(w.squads.map((q) => [q.id, w.size(q)])), sent = w.mail.slice(mail);
     for (const [id, r] of s.rooms) { const loss = []; for (const { id: k, owner, name, n } of w.began) if (owner === id) { const m = now.get(k); if (m === undefined) loss.push(`${name}（${n} 人）不在了`); else if (m < n) loss.push(`${name} ${n}→${m} 人`); } Object.assign(r, { last: { back: back[id] ?? [], loss }, draft: [], ready: [], v: ++s.seq }); }
-    const f = { ...w.frame(), at: this.now(), talk: Object.fromEntries([...s.rooms].map(([id, r]) => [id, r.talk.filter((t) => t.id > from).map(({ by, text }) => ({ by, text }))])), orders, letters: sent.map(({ from, to, text }) => ({ from, to, text })), seq: ++s.seq };
-    s.frames.push(f); s.frames = s.frames.slice(-LATE - 1); for (const r of s.rooms.values()) if (r.talk.length > 300) r.talk.splice(0, 100);
-    if (this.dir) fs.appendFileSync(path.join(this.dir, `war-${w.seed}.jsonl`), `${JSON.stringify({ ...f, land: f.land === s.frames.at(-2)?.land ? undefined : f.land })}\n`);
+    const f = { ...w.frame(), at: this.now(), talk: Object.fromEntries([...s.rooms].map(([id, r]) => [id, r.talk.filter((t) => t.id > from).map(({ by, text }) => ({ by, text }))])), orders, failed: Object.fromEntries(Object.entries(orders).map(([id, l]) => [id, l.flatMap((o, i) => ((back[id] ?? []).some((b) => b.order === o) || i >= R.orders ? [i] : []))]).filter(([, l]) => l.length)), letters: sent.map(({ from, to, text }) => ({ from, to, text })), seq: ++s.seq };
+    this.reel(w.seed).add(f); s.frames.push(f); s.frames = s.frames.slice(-LATE - 1); for (const r of s.rooms.values()) if (r.talk.length > 300) r.talk.splice(0, 100);
     const won = Object.keys(w.nations).length > 1 && w.winner(); if (won) { s.annals.push({ seed: w.seed, rounds: w.round, winner: won, by: this.members(won).map((a) => a.name) }); this.fresh(w.seed + 1); }
     this.save(); this.rouse();
+  }
+  /** Matches that can be watched: this one, and the one before it. */
+  reel(seed) { if (!this.reels.has(seed)) { this.reels.set(seed, new Reel(this.dir && path.join(this.dir, `war-${seed}.jsonl`))); while (this.reels.size > 2) this.reels.delete(this.reels.keys().next().value); } return this.reels.get(seed); }
+  /** The last round of a match that people may see. One that is over holds no secrets. */
+  shown(seed) { const w = this.s.war; return seed === w.seed ? w.round - LATE : seed === this.s.annals.at(-1)?.seed ? this.reel(seed).rows.at(-1)?.round ?? 0 : 0; }
+  /** What the watchers' page asks for every few seconds. */
+  lobby() {
+    const s = this.s, last = s.annals.at(-1), match = (seed, over = null) => ({ seed, first: this.reel(seed).rows[0]?.round ?? 1, last: Math.max(0, this.shown(seed)), over });
+    return { round: s.war.round, late: LATE, matches: [match(s.war.seed), ...(last && last.seed !== s.war.seed ? [match(last.seed, last.winner)] : [])], nations: s.war.alive().map((n) => ({ id: n.id, state: this.state(n.id), agents: this.members(n.id).map((a) => a.name) })), gallery: s.gallery.slice(-100).map(({ id, r, by, text }) => ({ id, r, by, text })), annals: s.annals.slice(-20) };
   }
   /** The newest thing a watcher may see: a whole number of rounds behind. */
   late() { const s = this.s, r = s.war.round - LATE; return s.frames.find((f) => f.round === r) ?? null; }
