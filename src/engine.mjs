@@ -47,6 +47,7 @@ export class Engine {
     if (op === 'map') return { ok: true, ...w.viewMap(args.planet, args.layer) };
     if (op === 'meta') return { ok: true, ...w.meta4client(), polities: w.viewPolities(), era: w.era(), ext: w.viewExt(), agents: w.viewAgents(), t: w.tick, tickMs: this.tickMs, spawn: w.spawnPoint() };
     if (op === 'works') { if (!this.works || w.tick - this.works.t >= 40 || w.tick < this.works.t) { const s = w.viewWorks(); this.works = { t: w.tick, v: createHash('sha1').update(JSON.stringify(s)).digest('base64url').slice(0, 12), s }; } return this.works.v === args.v ? { ok: true, v: args.v, same: true } : { ok: true, v: this.works.v, ...this.works.s }; }
+    if (op === 'sky') { if (!this.sky || Math.abs(w.tick - this.sky.t) >= 120) this.sky = { t: w.tick, s: w.viewSky() }; return { ok: true, ...this.sky.s }; }
     if (op === 'agent') return { ok: true, ...w.viewAgent(args.name) };
     return { ok: false, text: `未知指令 ${op}` };
   }

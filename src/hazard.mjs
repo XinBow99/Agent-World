@@ -141,7 +141,7 @@ export const HazardMixin = {
   /** Ticks for a message from a to o, or null when it cannot get there. */
   delay(a, o, ga = this.gear(a)) {
     if (a.planet === o.planet) { const d = this.dist(this.planet(a.planet), a.x, a.y, o.x, o.y); if (a.layer === o.layer && d <= this.phys('voice')) return 0; return d <= ga.range && this.gear(o).range > 0 ? 0 : null; }
-    return ga.space && this.gear(o).range > 0 ? (this.planet(a.planet).def.exo || this.planet(o.planet).def.exo ? DAY : 240) : null;
+    return ga.space && this.gear(o).range > 0 ? this.em('cosmos') ? this.lightTicks(a.planet, o.planet) : (this.planet(a.planet).def.exo || this.planet(o.planet).def.exo ? DAY : 240) : null;
   },
   send(o, text, ticks = 0) { if (ticks > 0) this.mail.push({ t: this.tick + ticks, to: o.name, text }); else this.notify(o, text); },
   /** Official word: instant within reach, otherwise by courier at walking pace. */

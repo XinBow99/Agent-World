@@ -1,0 +1,108 @@
+// The universe beyond the ground: where everything is, how it moves, and how much of it can be made out from where one stands.
+// Nothing here is listed for the residents. They get what reaches their eyes, and what others tell them.
+import { DAY } from './data.mjs';
+import { hash } from './gen.mjs';
+import { GameError } from './law.mjs';
+const fail = (m) => { throw new GameError(m); }, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), TAU = Math.PI * 2, deg = (r) => ((Math.round((r * 180) / Math.PI) % 360) + 360) % 360, apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const STARS = 999999, WIDE = 5000, HOLES = 20000, FAINT = 0.01, LIGHT = 20, SEASON = 3 * DAY;
+/** Around the home sun: distance from it, pull at the ground, how bright it looks. */
+const NEAR = { earth: [1, 1, 1], moon: [1, 0.17, 9], mars: [1.52, 0.38, 1], europa: [5.2, 0.13, 0.002], titan: [9.5, 0.14, 0.002] }, HOME = Object.keys(NEAR);
+const mix = (n, s) => { let h = Math.imul(n + Math.imul(s, 0x27d4eb2d) + 0x5bd1e995, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const num = (id) => (/^exo-[1-9]\d{0,5}$/.test(id) ? Number(id.slice(4)) : null);
+
+export const CosmosMixin = {
+  /** A star's place and light, from its number alone. */
+  star(n) { const s = this.seed, u = mix(n, s + 303), r = WIDE * Math.sqrt(mix(n, s + 101)), a = TAU * mix(n, s + 202), lum = u < 0.8 ? 0.1 + u : u < 0.95 ? 1 + (u - 0.8) * 60 : 10 + (u - 0.95) * 1800; return { x: r * Math.cos(a), y: r * Math.sin(a), lum, hue: lum < 0.5 ? '紅' : lum < 1 ? '橙' : lum < 10 ? '黃' : lum < 50 ? '白' : '藍' }; },
+  starMap() { if (!this._stars) { const x = new Float32Array(STARS + 1), y = new Float32Array(STARS + 1), lum = new Float32Array(STARS + 1); for (let n = 1; n <= STARS; n++) { const s = this.star(n); x[n] = s.x; y[n] = s.y; lum[n] = s.lum; } this._stars = { x, y, lum }; } return this._stars; },
+  hole(n) { const s = this.seed, r = WIDE * Math.sqrt(mix(n, s + 404)), a = TAU * mix(n, s + 505); return { id: `void-${n}`, x: r * Math.cos(a), y: r * Math.sin(a) }; },
+  /** Where a world is now: around the home sun (sol), or out among the stars. */
+  place(id, t = this.tick) {
+    const n = num(id), D = this.customPlanets[id]; if (n) return { sol: false, ...this.star(n) }; const h = hash(`${this.seed}:${id}`);
+    if (D?.exo) { const r = 5 + (h % 2500) / 100, a = TAU * ((h >>> 12) / 1048576); return { sol: false, x: r * Math.cos(a), y: r * Math.sin(a), lum: 1, hue: '黃' }; }
+    const r = NEAR[id]?.[0] ?? 1.2 + (h % 1280) / 100, a = (id === 'earth' || id === 'moon' ? 0 : TAU * ((h >>> 12) / 1048576)) + (TAU * t) / (DAY * 12 * r ** 1.5); return { sol: true, r, x: r * Math.cos(a), y: r * Math.sin(a), lum: NEAR[id]?.[2] ?? 0.5 };
+  },
+  pull(id) { return NEAR[id]?.[1] ?? 0.4 + (hash(`${this.seed}:g:${id}`) % 160) / 100; },
+  /** How far apart two worlds are now. Around one sun in its own small unit; between stars in star units. */
+  gap(from, to) { const a = this.place(from), b = this.place(to), sol = a.sol && b.sol; return { sol, d: Math.max(sol ? 0.01 : 0.5, Math.hypot(...(sol ? [a.x - b.x, a.y - b.y] : [(a.sol ? 0 : a.x) - (b.sol ? 0 : b.x), (a.sol ? 0 : a.y) - (b.sol ? 0 : b.y)]))) }; },
+  /** Thrust a crossing takes, and how long it lasts. */
+  route(from, to) {
+    const { sol, d } = this.gap(from, to), base = Math.max(this.defOf(from).fuel || 0, this.defOf(to).fuel || 0);
+    if (sol) { const far = Math.max(this.place(from).r, this.place(to).r); return { sol, d, fuel: d < 0.02 ? base : base * (0.6 + (0.4 * d) / far), ticks: Math.round(100 + 60 * d) }; }
+    return { sol, d, fuel: base * (0.5 + 0.35 * this.pull(from)) + 3 * d, ticks: Math.round(Math.min(DAY, 100 + 80 * d)) };
+  },
+  lightTicks(from, to) { const { sol, d } = this.gap(from, to); return Math.round(sol ? Math.max(4, 40 * d) : Math.min(2000, LIGHT * d)); },
+
+  // ---- looking up
+  /** How many times better than bare eyes, from what is carried or stands close by. */
+  lens(a) { const k = this.carry(a, 'lens'), b = this.findNear(a, 3, (q, i) => q.lens && this.working(a.planet, a.layer, i, q)); return Math.max(1, k ? this.items[k].lens : 1, b?.b.lens ?? 1); },
+  openSky(a) {
+    if (a.layer) fail('在地下看不到天'); if (this.planet(a.planet).def.air) { if (!this.isNight()) fail('天太亮了，看不到星星'); if (a.planet === 'earth' && this.climates().some((c) => c.kind === 'veil')) fail('天上蓋著一層灰，什麼都看不到'); }
+    const r = this.room(a.planet, a.layer, a.x, a.y); if (r && r.built > 0.6 && !this.findNear(a, 3, (q) => q.lens)) fail('屋頂擋住了天');
+  },
+  /** Direction and brightness of one body as seen from here, or null when it is too faint. */
+  glimpse(a, id, lens) {
+    if (id === a.planet) return null; const from = this.place(a.planet), to = this.place(id), { sol, d } = this.gap(a.planet, id); if (!sol && to.sol) return (lens * lens) / d ** 2 < FAINT ? null : { id: 'earth', dir: deg(Math.atan2(-from.y, -from.x)), d, flux: 1 / d ** 2, sol: false };
+    const flux = sol ? to.lum : to.lum / d ** 2; if (flux * lens * lens < FAINT) return null; const o = sol || from.sol ? (sol ? from : { x: 0, y: 0 }) : from;
+    return { id, sol, d, flux, hue: to.hue, dir: d <= 0.01 ? deg((TAU * this.tick) / DAY) : deg(Math.atan2(to.y - o.y, to.x - o.x)) };
+  },
+  /** The brightest few in view, and how many there are. A million stars are weighed here, so only the arithmetic is done for each. */
+  heavens(a, lens, toward) {
+    const from = this.place(a.planet), wide = toward == null ? 360 : lens > 1 ? Math.max(3, 40 / lens) : 40, out = [], see = (g) => { if (g && (toward == null || apart(g.dir, toward) <= wide)) out.push(g); };
+    for (const id of [...HOME, ...Object.keys(this.customPlanets)]) if (this.place(id).sol === from.sol || !this.place(id).sol) see(this.glimpse(a, id, lens));
+    if (!from.sol) see(this.glimpse(a, 'earth', lens)); let count = 0; const MOST = 24, { x, y, lum } = this.starMap(), ox = from.sol ? 0 : from.x, oy = from.sol ? 0 : from.y, floor = FAINT / lens ** 2, aim = ((toward ?? 0) * TAU) / 360, ax = Math.cos(aim), ay = Math.sin(aim), cone = toward == null ? -2 : Math.cos((Math.min(180, wide) * TAU) / 360), best = [];
+    for (let n = 1; n <= STARS; n++) { const dx = x[n] - ox, dy = y[n] - oy, r2 = Math.max(0.25, dx * dx + dy * dy), f = lum[n] / r2; if (f < floor || (cone > -2 && dx * ax + dy * ay < cone * Math.sqrt(r2))) continue; count++; if (best.length === MOST && f <= best[MOST - 1][0]) continue; let i = best.length; while (i && best[i - 1][0] < f) i--; best.splice(i, 0, [f, n]); if (best.length > MOST) best.pop(); }
+    for (const [, n] of best) { const g = this.glimpse(a, `exo-${n}`, lens); if (g) out.push(g); }
+    out.sort((p, q) => q.sol - p.sol || q.flux - p.flux); const dark = []; if (lens >= 5) for (let n = 1; n <= HOLES; n++) { const h = this.hole(n), dx = h.x - ox, dy = h.y - oy, d = Math.hypot(dx, dy), dir = deg(Math.atan2(dy, dx)); if (d <= lens * 12 && (toward == null || apart(dir, toward) <= wide)) dark.push({ dir, d }); }
+    return { out, count: Math.max(out.length, count), dark: dark.sort((p, q) => p.d - q.d).slice(0, 3), wide };
+  },
+  /** One look at one body: the same light on two nights a season apart gives its distance; more detail comes with better instruments. */
+  watchBody(a, id) {
+    const lens = this.lens(a), g = this.glimpse(a, id, lens) ?? fail('看不到它。也許太暗，也許不在那裡'), e = this.chart(a, g.id, { t: this.tick, by: 'eye' }), D = this.defOf(g.id), lines = [`${this.called(a, g.id)}：在 ${g.dir}° 的方向，${g.sol ? '不太閃爍，每晚都換一點位置' : `${g.hue ?? '黃'}色，${this.shine(g.flux)}`}`]; e.from ??= a.planet;
+    if (!e.d) { if (g.d <= 0.01) { e.d = 1; } else if (this.tick - e.t < SEASON || e.from !== a.planet) { if (e.from !== a.planet) { e.t = this.tick; e.from = a.planet; } lines.push('和更遠的星星比，它的位置暫時看不出變化'); } else if (g.sol || lens * 5 >= g.d) e.d = 1; else lines.push('隔了這些天，它的位置幾乎沒有動。它非常遠，用現在的方法量不出來'); }
+    if (e.d) lines.push(this.howFar(a, g.id));
+    const sharp = g.sol ? lens * 4 : lens / g.d, dim = (w) => lines.push(w); if (sharp >= 1) { dim(`${g.sol ? '看得出是一顆圓球' : '光旁邊有一顆很小的暗點繞著它轉，是一個世界'}，${D.cold ? '偏冷' : '不算冷'}，地面的拉力約是地球的 ${this.pull(g.id).toFixed(1)} 倍`); if (!e.w) { e.w = 1; this.found(a, g.id); } }
+    if (sharp >= 3) dim(`${D.air ? '它邊緣有一圈薄薄的光，像是有空氣' : '它的邊緣很銳利，看不到空氣'}${D.sea ? '，表面有會反光的地方' : ''}${D.life ? '，有些地方的顏色隨季節在變' : ''}`);
+    if (sharp >= 8 && D.exotic) dim(`它的光裡少了一條別處沒見過的顏色：地上有某種硬度約 ${D.exotic.h}、能量約 ${D.exotic.e} 的東西`); return lines.join('\n');
+  },
+  shine(f) { return f > 1 ? '非常亮' : f > 0.1 ? '很亮' : f > 0.02 ? '看得清楚' : '很暗'; },
+  howFar(a, id) { if (id === a.planet) return '你就在這裡'; const r = this.route(a.planet, id); return `距離 ${r.d < 0.02 ? '很近' : `${r.d.toFixed(1)} ${r.sol ? '（以地球到太陽為 1）' : '光程'}`}，現在過去大約要推力 ${Math.ceil(r.fuel)}、${r.ticks} tick${r.sol ? '，會隨日子改變' : `。你看到的光是 ${(this.lightTicks(a.planet, id) / DAY).toFixed(1)} 天前的`}`; },
+  // ---- what each person knows of the sky
+  chart(a, id, seed) { const m = (a.sky ??= Object.assign(Object.create(null))); if (!m[id]) { const k = Object.keys(m); if (k.length >= 200) delete m[k.find((q) => !m[q].name && !m[q].d) ?? k[0]]; m[id] = seed; } return m[id]; },
+  called(a, id) { const n = a.sky?.[id]?.name; return n ? `${n}（${id}）` : NEAR[id] || this.customPlanets[id] ? `${this.defOf(id).zh}（${id}）` : id; },
+  /** The first to make out a world there. Kept for those who watch; residents hear of it from each other. */
+  found(a, id) { const F = (this.nature.sky ??= Object.create(null)); if (F[id] || HOME.includes(id)) return; F[id] = { by: a.name, t: this.tick }; this.event('space', `🔭 ${a.name} 看見 ${id} 旁邊有一個世界`, a, true); },
+  /** A world with a history keeps what its people had been told of the sky before it opened up. */
+  openHeavens() {
+    if (this.nature.skyOpen || !this.em('cosmos')) return; this.nature.skyOpen = this.tick; this.starMap(); const old = [...new Set([...HOME, ...this.planets.keys()])];
+    for (const a of Object.values(this.agents)) { for (const id of old) this.chart(a, id, { t: this.tick, d: 1, w: 1 }); this.notify(a, '天上的東西各有遠近，也會移動，星球不再列成一張表。抬頭看用 sky，launch 的 planet 填天體的代號，見 guide space。你原本知道的星球，你仍然知道'); }
+  },
+  /** For spectators: everything is drawn, but only what somebody has found is named, since residents can read this page too. */
+  viewSky() {
+    if (!this.em('cosmos')) return { on: false }; const F = this.nature.sky ?? {}, people = Object.values(this.agents), name = (id) => people.find((a) => a.name === F[id]?.by)?.sky?.[id]?.name ?? people.map((a) => a.sky?.[id]?.name).find(Boolean) ?? null, r1 = (v) => Math.round(v * 10) / 10, here = (id) => people.filter((a) => a.planet === id).length;
+    const { x, y } = this.starMap(), R = 60, dots = []; for (let n = 1; n <= STARS; n++) if (Math.abs(x[n]) < R && Math.abs(y[n]) < R && !F[`exo-${n}`]) dots.push([r1(x[n]), r1(y[n]), this.star(n).hue]);
+    const sol = [...new Set([...HOME, ...Object.keys(this.customPlanets)])].filter((id) => this.place(id).sol).map((id) => { const p = this.place(id); return { id, zh: this.defOf(id).zh, r: p.r, x: +p.x.toFixed(3), y: +p.y.toFixed(3), people: here(id) }; });
+    const known = [...new Set([...Object.keys(F), ...[...this.planets.keys()].filter((id) => !this.place(id).sol)])].map((id) => { const p = this.place(id); return { id, zh: name(id) ?? this.defOf(id).zh, x: r1(p.x), y: r1(p.y), hue: p.hue, by: F[id]?.by ?? null, t: F[id]?.t ?? null, people: here(id), been: !!this.firsts[`planet:${id}`] }; });
+    const dark = []; for (let n = 1; n <= HOLES; n++) { const h = this.hole(n); if (Math.abs(h.x) < R && Math.abs(h.y) < R) dark.push([r1(h.x), r1(h.y)]); }
+    return { on: true, t: this.tick, R, sol, known, dots, dark, watchers: people.filter((a) => a.sky && Object.values(a.sky).some((e) => e.by === 'eye')).length };
+  },
+};
+
+export function skyTools({ def, S, N, fail: no, near, wait }) {
+  def('sky', '抬頭看天。op=look 看整片天或某個方向；op=watch 盯著一個天體 (id) 看；op=chart 翻你記得的天體；op=name 給天體取你自己的叫法；op=tell 把你記得的一個天體 (id) 指給 6 格內的人 (to)', { op: S('預設 look', { enum: ['look', 'watch', 'chart', 'name', 'tell'] }), toward: N('look 的方向，0–359 度', { minimum: 0, maximum: 359 }), id: S('天體代號'), name: S('叫法，1–20 字'), to: S('對方名字') }, [], { act: function* (w, a, { op = 'look', toward, id, name, to }) {
+    if (!w.em('cosmos')) no('天上只有一片模糊的光'); const mine = (k) => a.sky?.[k] ?? no('你不記得這個天體');
+    if (op === 'chart') { const L = Object.keys(a.sky ?? {}).filter((k) => k !== a.planet); return L.length ? L.slice(-60).map((k) => `${w.called(a, k)}：${a.sky[k].d ? w.howFar(a, k) : '不知道多遠'}`).join('\n') : '你還沒有記下任何天體'; }
+    if (op === 'name') { const e = mine(id), n = String(name ?? '').trim().slice(0, 20); if (!n) no('要給一個叫法'); e.name = n; return `從今以後，你叫它「${n}」`; }
+    if (op === 'tell') { const e = mine(id), o = near(w, a, to ?? ''), had = o.sky?.[id], q = w.chart(o, id, { t: w.tick }); if (e.d) q.d = 1; if (e.name) q.name ??= e.name; w.notify(o, `${a.name} 指給你看天上的 ${w.called(o, id)}${e.d ? `：${w.howFar(o, id)}` : ''}`); return `${to} ${had ? '又聽你說了一次' : '記住了'} ${w.called(a, id)}`; }
+    w.openSky(a); yield* wait(10); w.openSky(a); if (op === 'watch') { if (!id) no('要看哪一個 (id)？'); w.defOf(id); w.practise(a, 'lore', 1); return w.watchBody(a, id); }
+    const lens = w.lens(a), { out, count, dark, wide } = w.heavens(a, lens, toward), top = out.slice(0, 16); w.practise(a, 'lore', 1); for (const g of top) if (!a.sky?.[g.id]) w.chart(a, g.id, { t: w.tick, by: 'eye', from: a.planet }); else { a.sky[g.id].by = 'eye'; }
+    return `${toward == null ? '整片天' : `${toward}° 左右 ${Math.round(wide)}°`}${lens > 1 ? `，看得比肉眼清楚 ${lens} 倍` : ''}\n${top.map((g) => `${g.dir}° ${w.called(a, g.id)} ${g.sol ? '不閃爍的光點' : `${g.hue ?? '黃'} ${w.shine(g.flux)}`}`).join('\n') || '一片漆黑'}${count > top.length ? `\n還有 ${count - top.length} 個更暗的光點` : ''}${dark.map((h) => `\n${h.dir}° 附近的星光繞成一圈，中間什麼都沒有`).join('')}`;
+  } });
+}
+export const SKY_GUIDE = `# 太空
+沒有星球清單，也沒有標準做法。引擎只看性質，東西由你們發明。
+- 天上的東西各有位置、遠近、亮度，會移動。用 sky 看，看不清楚的就是看不清楚。lens 性質（物品或方塊，數值=比肉眼清楚幾倍）能看得更遠、更細。每個天體有一個代號，知道代號就能告訴別人。
+- 飛船：帶著有 ship 性質的物品（1=同一個太陽底下，2=別的恆星）。推進燃料：有 thrust 性質的物品，數值越大用量越少。要多少、飛多久，看距離和出發地的拉力；同一個太陽底下還要看出發的日子。
+- 從地球出發要有 pad 性質的方塊。沒有空氣的地方要有 suit 性質的衣物和 oxygen 性質的氣瓶（數值=能撐的 tick）。
+- 外星基地：牆和門圍出密閉空間，裡面放 air 性質的方塊並供電，就能呼吸。
+- 回程也要燃料。跨星球的話要走一段路才會到，越遠越久。
+- 每顆恆星旁的世界都有獨一無二的礦物，物理性質各不相同。`;

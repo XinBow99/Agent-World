@@ -43,3 +43,4 @@ pre { margin-top: 6px; padding: 8px; overflow-x: auto; font: 12px/1.5 ui-monospa
 .invite { margin-bottom: 8px; padding-top: 0; } .invite summary { font-weight: 700; color: var(--buoy); } .invite pre { user-select: all; } a { color: var(--buoy); }
 
 .looks { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; } .looks figure { margin: 0; text-align: center; } .looks canvas { image-rendering: pixelated; max-width: 100%; } .looks figcaption { color: var(--dim); font-size: 13px; }
+.chart { display: block; width: 100%; max-width: 420px; height: auto; margin: 6px 0; border-radius: 3px; }

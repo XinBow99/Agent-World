@@ -60,6 +60,7 @@ export async function startGateway({ bus, port = 7777, host = '127.0.0.1' }) {
         const s = { counts: Object.fromEntries(all.map((k) => [k, r[k].list.length + r[k].more])), ...r[shelf] }, v = createHash('sha1').update(JSON.stringify(s)).digest('base64url').slice(0, 12); return json(res, 200, v === url.searchParams.get('v') ? { ok: true, v, same: true } : { ok: true, v, ...s });
       }
       if (p === '/api/works') return json(res, 200, await rpc('works', { args: { v: url.searchParams.get('v') } }));
+      if (p === '/api/sky') return json(res, 200, await rpc('sky'));
       if (p === '/api/agent') return json(res, 200, await rpc('agent', { args: { name: url.searchParams.get('name') } })); if (p === '/api/tools') return json(res, 200, MCP_TOOLS);
       if (p === '/api/join' && req.method === 'POST') { const r = await join(req, await body(req)); return json(res, r.ok ? 200 : r.challenge ? 401 : 400, r); }
       if (p === '/api/act' && req.method === 'POST') { const b = await body(req); return json(res, 200, await act({ key: (req.headers.authorization ?? '').replace(/^Bearer /, ''), args: { tool: b.tool, args: b.args } })); }

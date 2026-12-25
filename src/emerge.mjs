@@ -10,6 +10,7 @@ const bare = (o = {}) => Object.assign(Object.create(null), o), sum = (o) => Obj
 
 /** [day it starts, days until full strength, how the world announces it] */
 export const STAGES = {
+  cosmos: [0, 0, '夜空變得清楚了。光點有遠有近，有的每晚都換一點位置，有的從來不動'],
   conserve: [0, 0, null], music: [0, 0, null], insight: [0, 0, null], rush: [0, 0, null], beasts: [0, 0, null], locks: [0, 0, null], noise: [0, 0, null], robots: [0, 0, null], landless: [0, 0, null],
   natives: [0, 0, '有人在野外遇見了別的人。他們一小群一小群地住著，不說我們的話，每個人都不一樣，肯吃陌生人給的東西'],
   stout: [1, 1, '牆和門砌得比從前牢靠。不是自己蓋的，要敲很久才拆得掉，敲打聲會傳得很遠'],
@@ -172,7 +173,7 @@ export const EmergeMixin = {
 
   // ---- clocks
   tickEmerge() {
-    const e = this.nature.em; if (!e || e.paused || this.classic) return; if (this.tick % 100 === 0) this.announce(); this.tickWord(); this.tickNests(); this.tickRush();
+    const e = this.nature.em; if (!e || e.paused || this.classic) return; if (this.tick % 100 === 0) { this.announce(); this.openHeavens(); } this.tickWord(); this.tickNests(); this.tickRush();
     if (this.tick % DAY) return; const seen = this.awake(); for (const a of seen) { a.days = (a.days ?? 0) + 1; this.rust(a); if (this.em('skills')) for (const k in a.skill ?? {}) if ((a.days ?? 0) - (a.used?.[k] ?? 0) > 1) a.skill[k] = Math.max(0, a.skill[k] * 0.96 - 0.2); this.forgetTunes(a); this.age(a); }
     if (!seen.length) { for (const v of Object.values(e.paths)) v.t += DAY; return; } this.overgrow(); this.luckNews(); this.settleNature(); this.fadeBooks(); this.sweepTunes(); for (const k in e.press) if (this.press(k) < 0.2) delete e.press[k];
   },

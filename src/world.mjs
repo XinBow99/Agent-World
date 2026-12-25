@@ -19,6 +19,7 @@ import { AirMixin } from './air.mjs';
 import { FlightMixin } from './flight.mjs';
 import { CommonsMixin } from './commons.mjs';
 import { WorksMixin } from './works.mjs';
+import { CosmosMixin } from './cosmos.mjs';
 const fail = (m) => { throw new GameError(m); };
 const bare = (o = {}) => Object.assign(Object.create(null), o);
 export const MACH = 20, GRID_R = 14;
@@ -45,7 +46,7 @@ export class World {
   phys(k) { return this.physics[k] ?? this.defaultPhys(k); }
   defaultPhys(k) { return (this.classic ? CLASSIC_PHYSICS[k] : undefined) ?? PHYSICS[k][1]; }
   eraName(n) { return this.eras[n] ?? `第${n}紀元`; }
-  defOf(id) { const d = planetDef(id, this.seed) ?? this.customPlanets[id]; return d ? { ...d, ...this.planetPatch[id] } : fail(`沒有星球 ${id}；可去: ${[...Object.keys(PLANETS), ...Object.keys(this.customPlanets)].join(', ')}, exo-<任意數字>`); }
+  defOf(id) { const d = planetDef(id, this.seed) ?? this.customPlanets[id]; return d ? { ...d, ...this.planetPatch[id] } : fail(this.em('cosmos') ? `沒有人知道 ${id} 是什麼` : `沒有星球 ${id}；可去: ${[...Object.keys(PLANETS), ...Object.keys(this.customPlanets)].join(', ')}, exo-<任意數字>`); }
   planet(id) { // generated on first arrival
     let p = this.planets.get(id); if (p) return p; const def = this.defOf(id);
     if (def.exotic) { const x = def.exotic; this.addItem({ id: x.id, zh: x.zh, h: x.h, e: x.e, n: x.n, v: x.v }); this.addBlock({ id: `${x.id}_vein`, zh: `${x.zh}礦`, ch: '?', color: x.color, solid: true, natural: true, hard: 26, tier: 4, cls: 'rock', shape: 'ore', rock: true, drops: { [x.id]: [1, 3] } }); }
@@ -240,7 +241,7 @@ export class World {
   landless(p, why) { if (!this.em('landless')) return this.dissolve(p, why); this.event('politics', `${p.name} ${why}，但它的 ${this.citizens(p).length} 位公民還在`, null, true); this.tellAll(p, `${p.name} ${why}。你們仍是它的公民；插旗後用 govern claim 可以再有土地`); }
 
   // ---- action lifecycle. An action is a generator; one yield = one tick.
-  start(a, name, gen) { this.able(a, name); if (a.act) fail(`你正在 ${a.act.name}，請先 wait 或 cancel`); let done; const promise = new Promise((r) => (done = r)); a.act = { name, gen, done, promise, since: this.tick }; a.doing = name; a.lastActive = this.tick; return promise; }
+  start(a, name, gen) { this.able(a, name); if (a.transit > this.tick) fail(`還在航行，再 ${a.transit - this.tick} tick 才會抵達`); if (a.act) fail(`你正在 ${a.act.name}，請先 wait 或 cancel`); let done; const promise = new Promise((r) => (done = r)); a.act = { name, gen, done, promise, since: this.tick }; a.doing = name; a.lastActive = this.tick; return promise; }
   finish(a, res) { const { done } = a.act; const was = a.act.name; a.act = null; a.doing = null; a.last = res; a.lastActive = this.tick; this.afterAct(a, was, res); done(res); }
   stepAgent(a) {
     a.lastActive = this.tick; const act = a.act;
@@ -366,4 +367,4 @@ export class World {
     for (const b of bags) for (const id in b ?? {}) if (!Object.hasOwn(this.items, id)) this.addItem({ id, zh: id, h: 0, e: 0, n: 0, v: 0, desc: '做法已經失傳的舊物' });
   }
 }
-Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, NativeMixin, AirMixin, FlightMixin, CommonsMixin, WorksMixin);
+Object.assign(World.prototype, PolityMixin, ExtMixin, HazardMixin, NatureMixin, CrimeMixin, ClimateMixin, EmergeMixin, WildsMixin, WordMixin, MusicMixin, BodiesMixin, RobotMixin, NativeMixin, AirMixin, FlightMixin, CommonsMixin, WorksMixin, CosmosMixin);
