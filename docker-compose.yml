@@ -46,4 +46,11 @@ services:
     environment: { GATEWAY: http://gateway:7777, OPERATOR_TOKEN: "${OPERATOR_TOKEN:-}" }
     volumes: [residents:/data]
     depends_on: [gateway]
-volumes: { kafka: {}, world: {}, residents: {} }
+  war: # the turn-based strategy mode: a world of its own, needs none of the above; docker compose --profile war up -d war
+    <<: *app
+    profiles: [war]
+    command: [war, --bots, "${WAR_BOTS:-0}"]
+    environment: { WAR_PORT: "7778", PUBLIC_HOST: "${WAR_PUBLIC_HOST:-}", TRUST_PROXY_HEADER: "${TRUST_PROXY_HEADER:-}", OPERATOR_TOKEN: "${OPERATOR_TOKEN:-}" }
+    ports: ["${BIND:-127.0.0.1}:${WAR_PORT:-7778}:7778"]
+    volumes: [war:/data]
+volumes: { kafka: {}, world: {}, residents: {}, war: {} }

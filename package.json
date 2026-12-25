@@ -10,6 +10,7 @@
     "dev": "node src/main.mjs all",
     "demo": "node src/main.mjs all --bots 4",
     "bots": "node src/main.mjs bots",
+    "war": "node src/main.mjs war",
     "claude": "node scripts/claude-agent.mjs",
     "test": "node --test"
   },

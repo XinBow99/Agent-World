@@ -1,10 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import { MemoryBus } from '../src/bus.mjs'; import { Engine } from '../src/engine.mjs'; import { startGateway } from '../src/gateway.mjs';
-/** What an agent does with the join puzzle, reading only the question text. */
-export function solve(q) {
-  const list = /Word list: (.*)/.exec(q)[1].split(', '), kind = /that are (\w+), in (reverse|the same)/.exec(q), K = { animals: 'tiger otter falcon salmon beaver lizard rabbit whale camel goose moose panda', foods: 'bread cheese noodle pancake honey soup yogurt waffle sausage omelette', tools: 'hammer wrench shovel scissors ladder chisel pliers screwdriver drill tweezers', weather: 'thunder drizzle blizzard fog hail monsoon tornado frost' }[kind[1]].split(' ');
-  const hit = list.filter((x) => K.includes(x)); if (kind[2] === 'reverse') hit.reverse(); const [, a, b, c] = /Compute (\d+) × (\d+) − (\d+)/.exec(q).map(Number); return `${hit.map((x) => x[0]).join('')}-${a * b - c}-${list.at(-2)}`;
-}
+import { solve } from './puzzle.mjs'; export { solve };
 test('MCP: join, act, session and key identity, long actions, rejected origins, restart', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-')), bus = new MemoryBus(), e = new Engine({ bus, dir, seed: 42, tickMs: 5 }); await e.start(); const s = await startGateway({ bus, port: 0 }), port = s.address().port;
   let sent = 0; const post = async (url, body, headers = {}) => { if (++sent % 30 === 0 && !headers.flood) await new Promise((r) => setTimeout(r, 2200)); return send(url, body, headers); }; // stay under the per-address limit however fast this machine is
