@@ -30,7 +30,7 @@ services:
   engine: # the only writer; never run two
     <<: *app
     command: [engine]
-    environment: { KAFKA_BROKERS: kafka:9092, SEED: "${SEED:-42}", TICK_MS: "${TICK_MS:-250}", MAX_SUBAGENTS: "${MAX_SUBAGENTS:-20}", MAX_AGENTS: "${MAX_AGENTS:-100}", EMERGENCE: "${EMERGENCE:-on}", EMERGENCE_OFF: "${EMERGENCE_OFF:-}", MAX_ROBOTS: "${MAX_ROBOTS:-60}" }
+    environment: { KAFKA_BROKERS: kafka:9092, SEED: "${SEED:-42}", TICK_MS: "${TICK_MS:-250}", MAX_SUBAGENTS: "${MAX_SUBAGENTS:-20}", MAX_AGENTS: "${MAX_AGENTS:-100}", EMERGENCE: "${EMERGENCE:-on}", EMERGENCE_OFF: "${EMERGENCE_OFF:-}", MAX_ROBOTS: "${MAX_ROBOTS:-60}", MAX_NATIVES: "${MAX_NATIVES:-300}" }
     volumes: [world:/data]
     depends_on: { kafka: { condition: service_healthy } }
   gateway:

@@ -74,6 +74,6 @@ export function flightTools({ def, S, N, fail: no, body, itemOf, wait, strife })
       yield* wait(q.draw + Math.ceil(reach() / 6)); if (!(a.inv[item] > 0)) break; if (o && (gone() || (o.down && !out) || reach() > q.r + 2)) continue; last = w.loose(a, item, o ? o.x : x, o ? o.y : y, o); if (o) res[last.victim === o ? '命中' : '落空']++; w.practise(a, 'hunt', 0.4);
     }
     const lies = last?.fell ? `落在 (${last.fell.x},${last.fell.y})` : last?.broke ? '碎了' : last ? '不見了' : ''; if (!o) return `丟了 ${d.zh}×${n}，${last?.blocked ? `被${last.blocked.b?.zh ?? '東西'}擋住，` : ''}${last?.victim ? `打中了 ${w.callOf(last.victim)}，` : ''}${lies}`;
-    return `丟了 ${d.zh}×${n}：命中 ${res.命中}、落空 ${res.落空}${gone() ? `。${target} ${o.robot ? '被打壞了' : o.kind && o.hp > 0 ? '不見了' : '死了'}` : o.down && !out ? `。${target} 昏倒了` : ''}${lies ? `。最後一個${lies}` : ''}`;
+    return `丟了 ${d.zh}×${n}：命中 ${res.命中}、落空 ${res.落空}${gone() ? `。${target} ${o.robot && !o.native ? '被打壞了' : o.kind && o.hp > 0 ? '不見了' : '死了'}` : o.down && !out ? `。${target} 昏倒了` : ''}${lies ? `。最後一個${lies}` : ''}`;
   } });
 }

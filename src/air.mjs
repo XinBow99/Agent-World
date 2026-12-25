@@ -33,8 +33,8 @@ export const AirMixin = {
     if (t > 26) { t += (w - 0.5) * 6; if (this.waterBy(at.planet, at.layer, at.x, at.y, 2)) t -= 5; } return t; // sweat does not dry in damp air
   },
   feelsOf(c) {
-    if (c.kind) return this.species[c.kind].feels ?? FEELS[c.kind] ?? null; let [lo, hi] = c.robot ? MACHINE : PERSON;
-    for (const k in c.inv) { const d = this.items[k]; if (d.suit) return [lo - 200, hi + 100]; if (d.warm) lo = Math.min(lo, (c.robot ? MACHINE : PERSON)[0] - COAT); } return [lo, hi];
+    if (c.kind) return this.species[c.kind].feels ?? FEELS[c.kind] ?? null; const base = c.robot && !c.native ? MACHINE : PERSON; let [lo, hi] = base;
+    for (const k in c.inv) { const d = this.items[k]; if (d.suit) return [lo - 200, hi + 100]; if (d.warm) lo = Math.min(lo, base[0] - COAT); } return [lo, hi];
   },
   /** Harm per 10 ticks to any creature here, from being too cold or too hot. */
   exposure(c) {
@@ -48,7 +48,7 @@ export const AirMixin = {
       if ((n + m.id) % 5 || m.hp <= 0) continue; const kept = m.owner || m.moved || m.down; if (kept && !this.near40(m)) continue; const { cold, hot } = this.exposure(m), v = (cold + hot) * 10 * s; if (!v) continue;
       if (!kept) { if (!m.raid && Math.random() < 0.3) m.hp = 0; continue; } m.hp -= v; const o = this.byName(m.owner ?? ''); if (m.hp <= 0) this.beastGone(m, cold ? '凍死了' : '熱死了'); else if (o && this.tick - (o.airNote ?? -9999) > DAY / 2) { o.airNote = this.tick; this.notify(o, `你的${this.beastName(m)}${cold ? '冷得發抖' : '熱得喘不過氣'}，在 (${m.x},${m.y})`); }
     }
-    if (n % 5 === 0) for (const r of this.robots()) { const { cold, hot } = this.exposure(r); if (cold + hot) this.hurt(r, (cold + hot) * 10 * s, cold ? '低溫' : '高溫'); }
+    if (n % 5 === 0) for (const r of this.robots()) { if (r.still) continue; const { cold, hot } = this.exposure(r); if (cold + hot) this.hurt(r, (cold + hot) * 10 * s, cold ? '低溫' : '高溫'); }
   },
   /** Would this kind choose to be here now? */
   atEase(kind, p, l, x, y) { const f = this.em('air') ? this.feelsOf({ kind }) : null; if (!f) return true; const { t } = this.airAt(p, l, x, y); return t >= f[0] && t <= f[1]; },
