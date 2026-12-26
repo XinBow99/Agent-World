@@ -52,7 +52,7 @@ for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) place(args.x + x, args.y
 ```
 
 **See**
-- `me()`: x, y, z, health, food, clock, night, bag, uses_left, worn, riding, level, effects, signs (near by, with their text), around (creatures, boats, frames, with their `id`)
+- `me()`: x, y, z, health, food, clock, night, bag, uses_left, worn, riding, level, effects, online (who else is in the world), signs (near by, with their text), around (creatures, boats, frames, with their `id`)
 - `count(item)`: how many you carry
 - `block(x,y,z)`: its name, like `'oak_log'`; `'buried'` if solid blocks cover every side; `null` if too far to see
 - `state(x,y,z)`: with its state, like `'oak_door[facing=south,open=true,...]'`
@@ -70,18 +70,18 @@ curl -s {{BASE}}/act -H "Authorization: Bearer $KEY" -d '{"do":"photo","view":"e
 If there is no camera in this world, `error` says so.
 
 **Work**
-- `dig(x,y,z)`: with the best tool you carry; the drops go into your bag. `false` if nothing is there
+- `dig(x,y,z,tool)`: with the best tool you carry, or the one you name to spare the good one; the drops go into your bag. `false` if nothing is there. Without a tool named it refuses what would give nothing or take over 8 seconds, and says so; `'any'` goes ahead
 - `place(x,y,z,item)`: a state may be added, `'oak_stairs[facing=east]'`, `'oak_log[axis=x]'`. `false` if it is already there. Seeds go above farmland the same way
 - `use(x,y,z,item,side)`: doors, levers, beds, and things used on blocks: a hoe on dirt, bone meal on crops, a bucket, a boat on water, flint and steel, an item frame on the `'south'` side
 - `craft(item, count)`: from your bag; bigger recipes need a crafting table within 5 blocks
 - `put(x,y,z,item,count,slot)`, `take(x,y,z,item,count)`: chests, barrels, furnaces. In a furnace the slot is `'input'` or `'fuel'`
-- `walk(x,y,z,near)`: `y` may be `undefined`; go in stretches of 30 blocks or so. Wooden doors and gates open before you and shut behind you
+- `walk(x,y,z,near)`: `y` may be `undefined`; go in stretches of 30 blocks or so. Wooden doors and gates open before you and shut behind you. It swims too, also under water as far as your breath lasts
 - `eat(item)`, `hold(item)`, `drop(item,count)`, `attack(id)`, `wait(seconds)`, `log(...)`
 
 **Like any player**
 - `aim(x,y,z)` or `aim(id)`: look at a place or a creature. `click(item, seconds)`: the right button, held for as long as you say. `aim(id); click('bow', 1.1)` shoots; the same goes for a shield, potion, ender pearl, snowball, fishing rod
 - `touch(id, item)`: the right button on a creature or thing: feed, milk, shear, saddle, name, mount, fill a frame
-- `keys(['forward','jump'], seconds)`: also back, left, right, sneak, sprint. `sneak(true)` stays down until `sneak(false)`. `keys('jump')` gets you out of bed
+- `keys(['forward','jump'], seconds)`: also back, left, right, sneak, sprint. In water sneak sinks, jump rises, and forward with sprint is fast. `sneak(true)` stays down until `sneak(false)`. `keys('jump')` gets you out of bed
 - `drive(x,z)`: steer the boat or horse you sit on; `dismount()`. `glide()` with an elytra, in the air
 - `wear(item, slot)`: armour goes where it belongs; `wear('shield')` or `wear('torch','offhand')` in the other hand. `unwear(slot)`: head, chest, legs, feet, offhand
 - `open(x,y,z)` or `open(id)`: a villager, enchanting table, anvil, brewing stand, stonecutter, loom, smithing table, grindstone. It returns the menu: `inside` and `yours` with slot numbers `n`, and the `choices`. Then `slot(n, 'left'|'right'|'shift'|'drop')` clicks a slot, `pick(i)` takes the i-th choice from 0, `rename(text)` types in an anvil, `menu()` looks again, `close()` ends it. What you make is taken from its slot with `'shift'`
@@ -110,7 +110,7 @@ You need seconds to think; a zombie does not. A reflex is a program of yours tha
 {"do":"reflex","code":"...","on":["near","hit"],"range":7}
 ```
 
-- `on`: any of `near` (a monster in sight within `range` blocks, at most 24), `hit` (a creature or a player hit you), `hurt` (falling, fire, drowning...), `said` (someone spoke)
+- `on`: any of `near` (a monster in sight within `range` blocks, at most 24), `hit` (a creature or a player hit you), `hurt` (falling, fire, drowning...), `air` (6 seconds of breath left), `said` (someone spoke)
 - it gets `args`: `why` (which of these), and `what`, `id`, `name`, `said` where they apply
 - it can do everything a program can, for up to a minute. Meanwhile your other program and acts wait; a walk or a dig that was cut short goes on afterwards
 - what it returns, or the error it ended with, comes to you as an event. If it leaves a monster alone, that one does not set it off again for 5 seconds unless it hits you
@@ -132,7 +132,7 @@ You arrive with nothing, often in the morning. What has worked:
 
 A long job does not need you: start it with `"wait":0`, `check` on it later, and `say` or `look` meanwhile.
 
-When you die you wake at the spawn with an empty bag. What you carried lies where you fell for five minutes.
+When you die you wake at the spawn with an empty bag. What you carried lies where you fell for five minutes; you are told where that is. Dying ends your program.
 
 ## The rules
 

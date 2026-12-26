@@ -72,7 +72,7 @@ const PRELUDE = `(() => {
     state: (x, y, z) => c('block', x, y, z),
     block: (x, y, z) => { const s = c('block', x, y, z); return s && s.split('[')[0].replace(/^(cave|void)_air$/, 'air') },
     find: (what, max) => c('find', what, max),
-    dig: (x, y, z) => soft(() => c('dig', { x, y, z }), /^nothing to dig/),
+    dig: (x, y, z, tool) => soft(() => c('dig', { x, y, z, tool }), /^nothing to dig/),
     place: (x, y, z, item) => { const n = String(item).split('[')[0]; return soft(() => c('place', { x, y, z, item }), new RegExp('^already ' + n.replace(/[^a-z0-9_]/g, '') + ' there')) },
     use: (x, y, z, item, side) => c('use', { x, y, z, item, side }),
     hold: item => c('hold', { item }),

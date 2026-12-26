@@ -17,7 +17,7 @@ const save = (n, v) => { fs.writeFileSync(file(n + '.tmp'), JSON.stringify(v)); 
 const keys = load('agents.json', {})          // sha256(key) -> name
 const shelf = load('programs.json', {})       // name -> { title: code }
 const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nobody starts with one
-const WHEN = ['near', 'hit', 'hurt', 'said']
+const WHEN = ['near', 'hit', 'hurt', 'air', 'said']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
@@ -31,6 +31,8 @@ function agent(name) {
     const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0 }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
+    a.body.idle = () => !alive(a.run) && !alive(a.reflex) && Date.now() - a.last > 3000
+    a.body.ondeath = () => { a.reflex?.end(); a.run?.end({ error: 'you died, so your program ended' }) }
     agents.set(name, a)
   }
   return agents.get(name)
@@ -53,8 +55,9 @@ function react(a, threat) {
   })
 }
 const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say'] // what a program may do while the reflex has the body
-async function calmly(a, op, q) {
+async function calmly(a, op, q, run) {
   for (;;) {
+    if (run?.ended) throw new Error('over')
     while (!FREE.includes(op) && alive(a.reflex)) await a.reflex.over
     try { return await one(a, op, q, a.run) } catch (e) { if (e.message !== 'interrupted') throw e; await sleep(50) }
   }
@@ -91,7 +94,7 @@ function launch(a, code, args, cap) {
   run.cap = setTimeout(() => run.end({ error: `stopped after ${cap / 60e3} minutes` }), cap)
   port1.on('message', async ({ op, a: q }) => {
     let r
-    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q)) } } catch (e) { r = { error: e.message } }
+    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q, run)) } } catch (e) { r = { error: e.message } }
     run.now = null
     if (run.ended) return
     port1.postMessage(r); Atomics.store(lock, 0, 1); Atomics.notify(lock, 0)

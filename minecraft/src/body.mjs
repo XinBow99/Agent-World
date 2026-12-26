@@ -9,7 +9,7 @@ const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null }
+  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.idle = () => true }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
@@ -19,6 +19,7 @@ export class Body {
     const hit = /^\((?:a )?(\S+) \(id (\d+)\) hit you/.exec(s)
     if (hit && hit[1] !== this.name) { const id = +hit[2], who = this.bot?.entities[id]?.username; this.onthreat?.({ why: 'hit', id, what: who ? 'player' : hit[1], ...(who ? { name: who } : {}) }) }
     const hurt = /^\(you are hurt by (.+?); health/.exec(s)
+    if (s.startsWith('(your head is under water')) this.onthreat?.({ why: 'air' })
     if (hurt) this.onthreat?.({ why: 'hurt', what: hurt[1] })
     if (m) this.onthreat?.({ why: 'said', name: m[1], said: m[2] })
     if (m || s[0] === '(') for (const f of this.ears) f() // a voice, or something that happens to the body
@@ -61,12 +62,16 @@ export class Body {
     this.bot = bot
     bot.loadPlugin(pathfinder)
     bot.on('messagestr', m => this.hear(m.slice(0, 300)))
-    bot.on('death', () => this.hear('(you died; what you carried lies where you fell)'))
+    bot.on('death', () => { this.walking?.(new Error('you died')); this.ondeath?.(); hands(this.name, 'interrupt').catch(() => {}) })
     // a body left to itself in deep water keeps its head up
     let afloat = false
     bot.on('physicsTick', () => {
-      const under = !bot.pathfinder?.goal && bot.blockAt(bot.entity.position.offset(0, 1.4, 0))?.name === 'water'
+      const under = !bot.pathfinder?.goal && this.idle() && bot.blockAt(bot.entity.position.offset(0, 1.4, 0))?.name === 'water'
       if (under !== afloat) { afloat = under; bot.setControlState('jump', under) }
+      // what the library leaves out of the game's own swimming: sneaking sinks, and sprinting under water is twice as fast
+      const wet = bot.entity.isInWater, c = bot.controlState
+      bot.physics.waterInertia = wet && c.sprint && c.forward && this.#wet(bot.entity.position.offset(0, 1.4, 0)) ? 0.9 : 0.8
+      if (wet && c.sneak) bot.entity.velocity.y -= 0.04
     })
     this.#watch(bot)
     bot.on('error', () => {})
@@ -99,7 +104,7 @@ export class Body {
     const n = [x, z, near].every(Number.isFinite) && (y === undefined || y === null || Number.isFinite(y))
     if (!n) throw new Error('walk(x, y, z) needs numbers')
     const goal = y == null ? new goals.GoalNearXZ(x, z, Math.max(near, 1)) : new goals.GoalNear(x, y, z, near)
-    const bot = this.bot; let began = Date.now()
+    const bot = this.bot; let began = Date.now(), swum = false
     if (bot.vehicle) { // the library does not always notice that a ride is over
       if ((await hands(this.name, 'info')).riding) throw new Error('you are riding: drive, or dismount first')
       bot.vehicle = null
@@ -107,12 +112,18 @@ export class Body {
     if (bot.isSleeping) throw new Error('you are in bed: keys(["jump"], 0.2) gets you up')
     for (let tries = 0; ; tries++) {
       try {
+        if (this.#wet(bot.entity.position) && await this.#swim(bot, goal)) break
         await this.#go(bot, goal, began)
         if (goal.isEnd(bot.entity.position.floored())) break
         throw new Error(tries < 2 ? 'stuck: stopped short' : 'no way through')
       } catch (e) {
         if (!this.bot) throw new Error('not in the world')
         if (e.message === 'interrupted') { await this.calm; if (!this.bot) throw new Error('not in the world'); began = Date.now(); tries = -1; continue }
+        if (e.message === 'you died' || /air/.test(e.message)) throw e
+        if (!swum) { // the path finder knows no way: look for one that may lead through water
+          swum = true
+          try { if (await this.#swim(bot, goal)) break } catch (e2) { if (e2.message === 'interrupted') { swum = false; await this.calm; began = Date.now(); tries = -1; continue } if (/^(you died|not in|there is a way)/.test(e2.message)) throw e2 }
+        }
         if (/^stuck/.test(e.message) && tries < 3) { await this.#shove(bot, x, z, tries); if (this.bot) continue; throw new Error('not in the world') }
         const a = this.at(), by = this.#beside()
         throw new Error(`could not get there (${String(e.message).slice(0, 80)}); you are at ${a.x},${a.y},${a.z}${by ? ', beside ' + by : ''}`)
@@ -189,11 +200,77 @@ export class Body {
         const p = bot.entity?.position
         if (!p || bot !== this.bot) return no(new Error('not in the world'))
         if (Date.now() - began > 90000) return no(new Error('it took too long'))
-        if (p.distanceTo(was) > 0.7) { was = p.clone(); still = 0 } else if (bot.pathfinder.isMoving() && ++still >= 6) // thinking is not being stuck
+        if (Math.hypot(p.x - was.x, p.z - was.z) > 0.7 || Math.abs(p.y - was.y) > 2) { // bobbing in water is not getting on
+          was = p.clone(); still = 0 } else if (bot.pathfinder.isMoving() && ++still >= 6) // thinking is not being stuck
           no(new Error('stuck: something holds or blocks you'))
       }, 500) })
       await Promise.race([bot.pathfinder.goto(goal), stuck])
-    } finally { clearInterval(t); bot.pathfinder?.setGoal(null); await done() }
+    } finally { this.walking = null; clearInterval(t); bot.pathfinder?.setGoal(null); await done() }
+  }
+  #wet(p) { const b = this.bot.blockAt(p); return !!b && (/^(water|kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(b.name) || b.getProperties?.().waterlogged === true) }
+  /** A way through water and over land, cell by cell, or null. */
+  #plan(bot, goal) {
+    const V = bot.entity.position.clone(), seen = new Map(), start = bot.entity.position.offset(0, 0.3, 0).floored()
+    const cell = (x, y, z) => { // 0 closed, 1 open, 2 water
+      const k = `${x},${y},${z}`; let v = seen.get(k)
+      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !b || /lava|fire|cactus|powder_snow|cobweb|berry/.test(b.name) ? 0 : this.#wet(V) ? (b.boundingBox === 'empty' ? 2 : 0) : b.boundingBox === 'empty' ? 1 : 0; seen.set(k, v) }
+      return v
+    }
+    const fits = (x, y, z) => cell(x, y, z) && cell(x, y + 1, z)
+    const rests = (x, y, z) => fits(x, y, z) && (cell(x, y, z) === 2 || !cell(x, y - 1, z))
+    const heap = [], push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p } }
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; for (let i = 0; ;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[i].f <= heap[c].f) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c } } return top }
+    const best = new Map(), at = (x, y, z, g, from) => {
+      const k = `${x},${y},${z}`; if ((best.get(k) ?? 1e9) <= g) return
+      best.set(k, g); push({ x, y, z, g, from, f: g + goal.heuristic({ x, y, z }) })
+    }
+    at(start.x, start.y, start.z, 0, null)
+    for (let n = 0; heap.length && n < 12000; n++) {
+      const c = pop(); if (best.get(`${c.x},${c.y},${c.z}`) < c.g) continue
+      if (goal.isEnd(c)) { const way = []; for (let s = c; s; s = s.from) way.unshift(s); return way }
+      const { x, y, z } = c, wet = cell(x, y, z) === 2, cost = wet ? cell(x, y + 1, z) === 2 ? 2.5 : 1.6 : 1
+      if (wet && fits(x, y + 1, z) && cell(x, y + 1, z) === 2) at(x, y + 1, z, c.g + cost, c)
+      if (cell(x, y - 1, z) === 2) at(x, y - 1, z, c.g + cost, c)
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + a, Z = z + b
+        if (rests(X, y, Z)) at(X, y, Z, c.g + cost, c)
+        else if (fits(X, y, Z)) { for (let d = 1; d <= 8 && cell(X, y - d, Z); d++) if (rests(X, y - d, Z)) { if (d <= 3 || cell(X, y - d, Z) === 2) at(X, y - d, Z, c.g + cost + d * 0.5, c); break } }
+        if (cell(x, y + 2, z) && rests(X, y + 1, Z)) at(X, y + 1, Z, c.g + cost + 0.7, c)
+      }
+    }
+    return null
+  }
+  /** follow such a way, steering by hand; false if there is none */
+  async #swim(bot, goal) {
+    let cut = null
+    this.walking = e => { cut = e }
+    try {
+      for (let again = 0; again < 5; again++) {
+        const way = this.#plan(bot, goal)
+        if (!way) return false
+        let under = 0, most = 0
+        for (const c of way) { under = this.#wet(bot.entity.position.clone().set(c.x, c.y + 1, c.z)) ? under + 1 : 0; most = Math.max(most, under) }
+        if (most > 32) throw new Error(`there is a way, but ${most} blocks of it are under water without air`)
+        let lost = false
+        for (let i = 1; i < way.length && !lost; i++) {
+          const c = way[i], began = Date.now()
+          for (;;) {
+            if (cut) throw cut
+            if (bot !== this.bot || !bot.entity) throw new Error('not in the world')
+            const p = bot.entity.position, dx = c.x + 0.5 - p.x, dz = c.z + 0.5 - p.z, h = Math.hypot(dx, dz), dy = c.y - p.y, wet = bot.entity.isInWater
+            if (h < (i === way.length - 1 ? 0.3 : 0.45) && dy < 0.35 && dy > (wet ? -0.7 : -0.2)) break
+            if (Date.now() - began > 4000 || h > 3.5) { lost = true; break }
+            if (h > 0.15) await bot.look(Math.atan2(-dx, -dz), 0, true)
+            const up = wet ? dy > -0.05 : dy > 0.55 && h < 1.4
+            bot.setControlState('forward', h > 0.15); bot.setControlState('jump', up)
+            bot.setControlState('sneak', wet && dy < -0.4); bot.setControlState('sprint', h > 0.6)
+            await sleep(40)
+          }
+        }
+        if (!lost || goal.isEnd(bot.entity.position.offset(0, 0.3, 0).floored())) return true
+      }
+      return false
+    } finally { bot.clearControlStates(); this.walking = null }
   }
   /** stuck: push on, jumping, a little to one side each time */
   async #shove(bot, x, z, tries) {

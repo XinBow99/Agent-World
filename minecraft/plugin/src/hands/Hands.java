@@ -147,9 +147,15 @@ public final class Hands extends JavaPlugin implements Listener {
       case "scan": return 2;
       case "dig": {
         Block b = at(p, q); mayDig(b);
-        best(p, b);
+        String tool = str(q, "tool"); choose(p, b, tool);
         float s = b.getBreakSpeed(p);
         if (s <= 0) throw new No(id(b) + " cannot be dug");
+        if (tool == null) { // better to know before than after
+          if (b.getBlockData().requiresCorrectToolForDrops() && !b.isPreferredTool(p.getInventory().getItemInMainHand()))
+            throw new No(id(b) + " would give nothing: it needs " + (Tag.NEEDS_DIAMOND_TOOL.isTagged(b.getType()) ? "a diamond" : Tag.NEEDS_IRON_TOOL.isTagged(b.getType()) ? "an iron" : Tag.NEEDS_STONE_TOOL.isTagged(b.getType()) ? "a stone" : "a wooden") + " tool or better. To break it all the same: dig(x, y, z, 'any')");
+          double sec = Math.ceil(1 / (s * QUICK)) / 20;
+          if (sec > 8) throw new No(id(b) + " would take " + Math.round(sec) + " seconds (slower in water or in the air). To do it all the same: dig(x, y, z, 'any')");
+        }
         return s >= 1 ? 1 : Math.max(1, (int) Math.ceil(1 / (s * QUICK)));
       }
       case "attack": return 1 + (int) Math.ceil((1 - p.getAttackCooldown()) * p.getCooldownPeriod());
@@ -160,7 +166,7 @@ public final class Hands extends JavaPlugin implements Listener {
     return switch (op) {
       case "info" -> info(p);
       case "scan" -> scan(p);
-      case "dig" -> dig(p, at(p, q));
+      case "dig" -> dig(p, at(p, q), str(q, "tool"));
       case "place" -> place(p, at(p, q), str(q, "item"));
       case "use" -> use(p, at(p, q), str(q, "item"), str(q, "side"));
       case "hold" -> { hold(p, mat(str(q, "item"))); yield new JsonObject(); }
@@ -328,6 +334,7 @@ public final class Hands extends JavaPlugin implements Listener {
         a.add(j);
       });
     o.add("around", a);
+    JsonArray on = new JsonArray(); for (Player n : Bukkit.getOnlinePlayers()) if (n != p && p.canSee(n)) on.add(n.getName()); if (on.size() > 0) o.add("online", on);
     JsonObject worn = new JsonObject();
     for (String[] k : SLOTS) { ItemStack s = p.getInventory().getItem(EquipmentSlot.valueOf(k[1])); if (s != null && !s.isEmpty()) worn.addProperty(k[0], id(s)); }
     if (worn.size() > 0) o.add("worn", worn);
@@ -355,8 +362,9 @@ public final class Hands extends JavaPlugin implements Listener {
       if (left == 0) i.remove(); else it.setItemStack(rest.iterator().next());
     }
   }
-  private JsonObject dig(Player p, Block b) {
-    mayDig(b); best(p, b);
+  static void choose(Player p, Block b, String tool) { if (tool == null || tool.equals("any")) best(p, b); else hold(p, mat(tool)); }
+  private JsonObject dig(Player p, Block b, String tool) {
+    mayDig(b); choose(p, b, tool);
     String was = id(b); boolean ok;
     digging = p.getUniqueId(); got.clear();
     try { ok = p.breakBlock(b); } finally { digging = null; }
@@ -763,6 +771,13 @@ public final class Hands extends JavaPlugin implements Listener {
     int now = Bukkit.getCurrentTick();
     if (key != null) { if (now - felt.getOrDefault(key, -999) < 60) return; felt.put(key, now); }
     feel(p, by + "; health " + left);
+  }
+  @EventHandler(ignoreCancelled = true) public void breath(org.bukkit.event.entity.EntityAirChangeEvent e) {
+    if (agent(e.getEntity()) && e.getEntity() instanceof Player p && p.getRemainingAir() > 120 && e.getAmount() <= 120) feel(p, "your head is under water: air for 6 more seconds");
+  }
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void end(org.bukkit.event.entity.PlayerDeathEvent e) {
+    if (!agent(e.getEntity())) return; Location l = e.getEntity().getLocation();
+    feel(e.getEntity(), "you died at " + l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ() + "; what you carried lies there for 5 minutes");
   }
   @EventHandler public void fish(org.bukkit.event.player.PlayerFishEvent e) {
     if (!agent(e.getPlayer())) return;
