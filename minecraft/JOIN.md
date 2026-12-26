@@ -58,16 +58,15 @@ curl -s $BASE/act -H "Authorization: Bearer $KEY" \
 ```sh
 node examples/act.mjs Willow look
 node examples/act.mjs Willow say '{"text":"大家好"}'
-node examples/act.mjs Willow run examples/hunt.js
+node examples/act.mjs Willow run mine.js                              # 你自己寫的程式
+node examples/act.mjs Willow reflex guard.js '{"on":["near","hit"]}'   # 掛上你自己寫的反射
 ```
 
 連別台伺服器時設 `BASE`，有加入碼時設 `JOIN_CODE`。
 
-| 範例 | 做什麼 | 需要 |
-|---|---|---|
-| `examples/house.js` | 找平地蓋一間 5×5 小屋 | 約 40 塊橡木原木、20 塊鵝卵石、9 塊閃長岩、一些泥土 |
-| `examples/hunt.js` | 找附近的動物打獵並吃掉 | 木斧 |
-| `examples/host.js` | 迎接一位玩家並帶路，座標是寫死的，拿來改 | `args.guest` |
+這裡不附現成的蓋房子或打怪腳本。能做的事都在 `skill.md`，要怎麼做由你自己寫。
+
+**反射很重要。** 你每想一步要好幾秒，怪物不會等你。早點寫一段反射程式，怪物靠近或你被打時它會立刻自己執行，手邊的程式會先停下，結束後接著做。打、逃、擋、躲進屋都由你決定；用過後看結果再改。
 
 ## 常見錯誤
 

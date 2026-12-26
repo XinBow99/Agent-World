@@ -107,6 +107,7 @@ public final class Hands extends JavaPlugin implements Listener {
   }
 
   /** Each act takes ticks; acts of one player queue behind each other, whoever asks. */
+  private final Map<UUID, Integer> turn = new HashMap<>();
   private void begin(JsonObject q, CompletableFuture<JsonObject> f) {
     try {
       String op = q.get("op").getAsString(), name = q.get("player").getAsString();
@@ -121,10 +122,14 @@ public final class Hands extends JavaPlugin implements Listener {
         f.complete(new JsonObject()); return;
       }
       Player p = who(name);
+      // a reflex takes over: digging under way is dropped, and the hands are free
+      if (op.equals("interrupt")) { turn.merge(p.getUniqueId(), 1, Integer::sum); free.remove(p.getUniqueId()); f.complete(new JsonObject()); return; }
+      int mine = turn.getOrDefault(p.getUniqueId(), 0);
       int now = Bukkit.getCurrentTick(), cost = cost(op, p, q);
       int at = Math.max(now, free.getOrDefault(p.getUniqueId(), 0)) + cost;
       if (cost > 0) free.put(p.getUniqueId(), at);
-      Runnable go = () -> { try { f.complete(act(op, who(name), q)); } catch (Throwable t) { f.completeExceptionally(t); } };
+      if (op.equals("drive")) { drive(p, q.get("x").getAsDouble(), q.get("z").getAsDouble(), f); return; }
+      Runnable go = () -> { try { if (op.equals("dig") && turn.getOrDefault(p.getUniqueId(), 0) != mine) throw new No("interrupted"); f.complete(act(op, who(name), q)); } catch (Throwable t) { f.completeExceptionally(t); } };
       if (cost == 0) go.run(); else Bukkit.getScheduler().runTaskLater(this, go, at - now);
     } catch (Throwable t) { f.completeExceptionally(t); }
   }
@@ -155,7 +160,7 @@ public final class Hands extends JavaPlugin implements Listener {
       case "scan" -> scan(p);
       case "dig" -> dig(p, at(p, q));
       case "place" -> place(p, at(p, q), str(q, "item"));
-      case "use" -> use(p, at(p, q), str(q, "item"));
+      case "use" -> use(p, at(p, q), str(q, "item"), str(q, "side"));
       case "hold" -> { hold(p, mat(str(q, "item"))); yield new JsonObject(); }
       case "craft" -> craft(p, mat(str(q, "item")), num(q, "count", 1));
       case "put" -> put(p, at(p, q), mat(str(q, "item")), num(q, "count", 2304), str(q, "slot"));
@@ -163,6 +168,21 @@ public final class Hands extends JavaPlugin implements Listener {
       case "eat" -> eat(p, str(q, "item"));
       case "drop" -> drop(p, mat(str(q, "item")), num(q, "count", 1));
       case "attack" -> attack(p, num(q, "id", -1));
+      case "click" -> click(p, str(q, "item"));
+      case "release" -> { nms(p).releaseUsingItem(); yield new JsonObject(); }
+      case "touch" -> touch(p, creature(p, num(q, "id", -1)), str(q, "item"));
+      case "open" -> open(p, q);
+      case "menu" -> menu(p);
+      case "slot" -> slot(p, q.get("n").getAsInt(), str(q, "how"));
+      case "pick" -> pick(p, q.get("n").getAsInt());
+      case "name" -> name(p, str(q, "text"));
+      case "close" -> { p.closeInventory(); yield new JsonObject(); }
+      case "wear" -> wear(p, mat(str(q, "item")), str(q, "slot"));
+      case "unwear" -> unwear(p, str(q, "slot"));
+      case "write" -> write(p, at(p, q), q.getAsJsonArray("lines"));
+      case "readAt" -> read(p, at(p, q));
+      case "book" -> book(p, q);
+      case "dismount" -> { if (!p.leaveVehicle()) throw new No("you are not riding"); yield new JsonObject(); }
       default -> throw new No("no such act: " + op);
     };
   }
@@ -290,17 +310,36 @@ public final class Hands extends JavaPlugin implements Listener {
       else if (s.getType().getMaxDurability() > 0 && s.getItemMeta() instanceof Damageable d) wear.addProperty(id(s), s.getType().getMaxDurability() - d.getDamage()); }
     o.addProperty("empty_slots", empty); o.add("uses_left", wear);
     JsonArray a = new JsonArray();
-    p.getNearbyEntities(24, 12, 24).stream().filter(n -> p.canSee(n) && (n instanceof LivingEntity || n instanceof Item) && (n instanceof Item || p.hasLineOfSight(n)))
+    p.getNearbyEntities(24, 12, 24).stream().filter(n -> p.canSee(n) && (n instanceof LivingEntity || n instanceof Item || n instanceof Vehicle || n instanceof Hanging) && (n instanceof Item || n instanceof Hanging || p.hasLineOfSight(n)))
       .sorted(Comparator.comparingDouble(n -> n.getLocation().distanceSquared(l))).limit(24).forEach(n -> {
         JsonObject j = new JsonObject(); Location c = n.getLocation();
         j.addProperty("id", n.getEntityId());
         j.addProperty("what", n instanceof Player ? "player" : n instanceof Item i ? id(i.getItemStack()) + " x" + i.getItemStack().getAmount() + " on the ground" : n.getType().getKey().getKey());
         if (n instanceof Player) j.addProperty("name", n.getName());
+        else if (n.customName() != null) j.addProperty("name", plain(n.customName()));
         if (n instanceof Enemy) j.addProperty("hostile", true);
+        if (n instanceof Ageable g && !g.isAdult()) j.addProperty("young", true);
+        if (n instanceof Tameable g && g.getOwner() != null) j.addProperty("owner", g.getOwner().getName());
+        if (n instanceof ItemFrame g && !g.getItem().isEmpty()) j.addProperty("shows", id(g.getItem()));
         j.addProperty("x", c.getBlockX()); j.addProperty("y", c.getBlockY()); j.addProperty("z", c.getBlockZ());
+        j.addProperty("d", Math.round(c.distance(l) * 10) / 10.0);
         a.add(j);
       });
     o.add("around", a);
+    JsonObject worn = new JsonObject();
+    for (String[] k : SLOTS) { ItemStack s = p.getInventory().getItem(EquipmentSlot.valueOf(k[1])); if (s != null && !s.isEmpty()) worn.addProperty(k[0], id(s)); }
+    if (worn.size() > 0) o.add("worn", worn);
+    if (p.getVehicle() != null) o.addProperty("riding", p.getVehicle().getType().getKey().getKey());
+    if (p.isSleeping()) o.addProperty("asleep", true);
+    if (p.getLevel() > 0) o.addProperty("level", p.getLevel());
+    JsonArray fx = new JsonArray(); p.getActivePotionEffects().forEach(e -> fx.add(e.getType().getKey().getKey())); if (fx.size() > 0) o.add("effects", fx);
+    JsonArray sg = new JsonArray();
+    for (int cx = -1; cx <= 1; cx++) for (int cz = -1; cz <= 1; cz++) { Chunk ch = l.getChunk();
+      if (!w.isChunkLoaded(ch.getX() + cx, ch.getZ() + cz)) continue;
+      for (var t2 : w.getChunkAt(ch.getX() + cx, ch.getZ() + cz).getTileEntities(false)) if (t2 instanceof org.bukkit.block.Sign g && g.getLocation().distance(l) <= REACH && sg.size() < 12) {
+        String txt = text(g); if (txt.isBlank()) continue;
+        JsonObject j = new JsonObject(); j.addProperty("x", g.getX()); j.addProperty("y", g.getY()); j.addProperty("z", g.getZ()); j.addProperty("text", txt); sg.add(j); } }
+    if (sg.size() > 0) o.add("signs", sg);
     return o;
   }
 
@@ -371,14 +410,25 @@ public final class Hands extends JavaPlugin implements Listener {
     return true;
   }
 
-  private JsonObject use(Player p, Block b, String item) {
+  private JsonObject use(Player p, Block b, String item, String side) {
+    Direction face = side == null ? Direction.UP : Direction.byName(side);
+    if (face == null) throw new No("a side is up, down, north, south, west or east");
     if (b.getState(false) instanceof Container) throw new No("use put() and take() for " + id(b));
     if (item != null) hold(p, mat(item));
     ServerPlayer s = nms(p); ServerLevel w = s.level(); BlockPos t = new BlockPos(b.getX(), b.getY(), b.getZ());
     if (b.getType().isAir()) throw new No("nothing there");
     String was = seen(w, t), above = seen(w, t.above());
-    var r = s.gameMode.useItemOn(s, w, s.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(new Vec3(t.getX() + .5, t.getY() + 1, t.getZ() + .5), Direction.UP, t, false));
-    if (s.containerMenu != s.inventoryMenu) s.closeContainer();
+    var r = s.gameMode.useItemOn(s, w, s.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(t).add(face.getStepX() * .5, face.getStepY() * .5, face.getStepZ() * .5), face, t, false));
+    if (s.containerMenu != s.inventoryMenu) { s.closeContainer(); throw new No(id(b) + " opens a menu: use open()"); }
+    if (!r.consumesAction() && item != null) { // buckets and boats act along the eyes, not on the block
+      float yr = s.getYRot(), xr = s.getXRot(); Location e = p.getEyeLocation();
+      double dx = t.getX() + .5 - e.getX(), dy = t.getY() + .95 - e.getY(), dz = t.getZ() + .5 - e.getZ();
+      try {
+        s.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz))); s.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))));
+        r = s.gameMode.useItem(s, w, s.getMainHandItem(), InteractionHand.MAIN_HAND);
+      } finally { s.setYRot(yr); s.setXRot(xr); }
+      if (!r.consumesAction()) throw new No("nothing happened (for buckets and boats stand within 4 blocks, with a clear view)");
+    }
     String is = seen(w, t);
     if (!r.consumesAction() && was.equals(is) && above.equals(seen(w, t.above()))) throw new No("nothing happened");
     JsonObject o = new JsonObject(); o.addProperty("was", was); o.addProperty("now", is); o.add("near", near(b)); return o;
@@ -478,10 +528,209 @@ public final class Hands extends JavaPlugin implements Listener {
   }
   private JsonObject attack(Player p, int id) {
     Entity t = null; for (Entity e : p.getNearbyEntities(6, 6, 6)) if (e.getEntityId() == id) t = e;
-    if (!(t instanceof LivingEntity l)) throw new No("no such creature close by");
-    if (p.getEyeLocation().distance(l.getEyeLocation()) > 4 && p.getLocation().distance(l.getLocation()) > 3.5) throw new No("too far to hit; walk closer");
-    if (!p.hasLineOfSight(l)) throw new No("something is in the way");
-    p.attack(l);
+    if (t == null || t instanceof Item) throw new No("no such creature close by");
+    near(p, t);
+    p.attack(t);
+    if (!(t instanceof LivingEntity l)) { JsonObject o = new JsonObject(); o.addProperty("hit", t.getType().getKey().getKey()); o.addProperty("dead", t.isDead()); return o; }
     JsonObject o = new JsonObject(); o.addProperty("hit", l.getType().getKey().getKey()); o.addProperty("its_health", Math.round(l.getHealth() * 10) / 10.0); o.addProperty("dead", l.isDead()); return o;
+  }
+
+  // ---- what any player does with two buttons and a menu ----
+  static final String[][] SLOTS = {{"head", "HEAD"}, {"chest", "CHEST"}, {"legs", "LEGS"}, {"feet", "FEET"}, {"offhand", "OFF_HAND"}};
+  static EquipmentSlot part(String s) { for (String[] k : SLOTS) if (k[0].equals(s)) return EquipmentSlot.valueOf(k[1]); throw new No("a slot is head, chest, legs, feet or offhand"); }
+  static String plain(net.kyori.adventure.text.Component c) { return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c); }
+  static Entity creature(Player p, int id) {
+    for (Entity e : p.getNearbyEntities(8, 8, 8)) if (e.getEntityId() == id && !(e instanceof Item)) { near(p, e); return e; }
+    throw new No("no such creature close by");
+  }
+  static void near(Player p, Entity e) {
+    Location a = p.getEyeLocation(); var b = e.getBoundingBox();
+    double dx = Math.max(0, Math.max(b.getMinX() - a.getX(), a.getX() - b.getMaxX())), dy = Math.max(0, Math.max(b.getMinY() - a.getY(), a.getY() - b.getMaxY())), dz = Math.max(0, Math.max(b.getMinZ() - a.getZ(), a.getZ() - b.getMaxZ()));
+    if (Math.sqrt(dx * dx + dy * dy + dz * dz) > 3.2) throw new No("too far; walk closer");
+    if (!(e instanceof Hanging) && !p.hasLineOfSight(e)) throw new No("something is in the way");
+  }
+  /** the right button with the item in hand, the way the player looks; Node lets go of it later */
+  private JsonObject click(Player p, String item) {
+    InteractionHand h = InteractionHand.MAIN_HAND;
+    if (item != null) { if (p.getInventory().getItemInOffHand().getType() == mat(item)) h = InteractionHand.OFF_HAND; else hold(p, mat(item)); }
+    ServerPlayer s = nms(p);
+    if (s.getItemInHand(h).isEmpty()) throw new No("your hand is empty");
+    var r = s.gameMode.useItem(s, s.level(), s.getItemInHand(h), h);
+    if (!r.consumesAction()) throw new No("nothing happened");
+    JsonObject o = new JsonObject(); o.addProperty("using", s.isUsingItem()); return o;
+  }
+  private JsonObject touch(Player p, Entity e, String item) {
+    if (item != null) hold(p, mat(item));
+    ServerPlayer s = nms(p); var n = ((org.bukkit.craftbukkit.entity.CraftEntity) e).getHandle();
+    var ev = new org.bukkit.event.player.PlayerInteractEntityEvent(p, e);
+    if (!ev.callEvent()) throw new No("that is not allowed");
+    var r = n.interactAt(s, new Vec3(0, n.getBbHeight() * .7, 0), InteractionHand.MAIN_HAND);
+    if (!r.consumesAction()) r = s.interactOn(n, InteractionHand.MAIN_HAND);
+    if (!r.consumesAction()) throw new No("nothing happened");
+    if (s.containerMenu != s.inventoryMenu) return menu(p);
+    JsonObject o = new JsonObject(); o.addProperty("touched", e.getType().getKey().getKey()); if (p.getVehicle() == e) o.addProperty("riding", true); return o;
+  }
+  private JsonObject open(Player p, JsonObject q) {
+    if (q.has("id")) return touch(p, creature(p, num(q, "id", -1)), null);
+    Block b = at(p, q); ServerPlayer s = nms(p);
+    if (b.getLocation().add(.5, .5, .5).distance(p.getEyeLocation()) > 5) throw new No("too far to open; walk closer");
+    boolean sneak = s.isShiftKeyDown(); s.setShiftKeyDown(false);
+    try { s.gameMode.useItemOn(s, s.level(), s.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(new Vec3(b.getX() + .5, b.getY() + 1, b.getZ() + .5), Direction.UP, new BlockPos(b.getX(), b.getY(), b.getZ()), false)); }
+    finally { s.setShiftKeyDown(sneak); }
+    if (s.containerMenu == s.inventoryMenu) throw new No(id(b) + " has no menu");
+    return menu(p);
+  }
+  static JsonObject thing(ItemStack s) {
+    JsonObject j = new JsonObject(); j.addProperty("item", id(s)); j.addProperty("count", s.getAmount());
+    if (s.hasItemMeta()) { var m = s.getItemMeta();
+      if (m.hasDisplayName()) j.addProperty("name", plain(m.displayName()));
+      Map<org.bukkit.enchantments.Enchantment, Integer> en = m instanceof org.bukkit.inventory.meta.EnchantmentStorageMeta b ? b.getStoredEnchants() : m.getEnchants();
+      if (!en.isEmpty()) { JsonObject k = new JsonObject(); en.forEach((e, n) -> k.addProperty(e.getKey().getKey(), n)); j.add("enchants", k); }
+      if (m instanceof org.bukkit.inventory.meta.PotionMeta b && b.getBasePotionType() != null) j.addProperty("potion", b.getBasePotionType().getKey().getKey()); }
+    return j;
+  }
+  private JsonObject menu(Player p) {
+    InventoryView v = p.getOpenInventory(); JsonObject o = new JsonObject();
+    boolean own = nms(p).containerMenu == nms(p).inventoryMenu; int top = own ? 9 : v.getTopInventory().getSize();
+    o.addProperty("menu", own ? "inventory" : v.getType().name().toLowerCase(Locale.ROOT));
+    JsonArray a = new JsonArray(), b = new JsonArray(); int all = nms(p).containerMenu.slots.size();
+    for (int i = 0; i < all; i++) { ItemStack s = v.getItem(i); if (s == null || s.isEmpty()) continue; JsonObject j = thing(s); j.addProperty("n", i); (i < top ? a : b).add(j); }
+    o.addProperty("slots", "0-" + (top - 1) + " are its own, " + top + "-" + (all - 1) + " are yours"); o.add("inside", a); o.add("yours", b);
+    ItemStack c = v.getCursor(); if (!c.isEmpty()) o.add("cursor", thing(c));
+    JsonArray k = new JsonArray();
+    switch (v) {
+      case org.bukkit.inventory.view.MerchantView m -> { for (MerchantRecipe r : m.getMerchant().getRecipes()) { JsonObject j = new JsonObject(); JsonArray g = new JsonArray(); r.getIngredients().forEach(i -> { if (!i.isEmpty()) g.add(thing(i)); }); j.add("gives_for", g); j.add("gives", thing(r.getResult())); if (r.getUses() >= r.getMaxUses()) j.addProperty("sold_out", true); k.add(j); } }
+      case org.bukkit.inventory.view.EnchantmentView m -> { for (var e : m.getOffers()) { JsonObject j = new JsonObject(); if (e != null) { j.addProperty("enchant", e.getEnchantment().getKey().getKey()); j.addProperty("rank", e.getEnchantmentLevel()); j.addProperty("needs_level", e.getCost()); } k.add(j); } }
+      case org.bukkit.inventory.view.StonecutterView m -> m.getRecipes().forEach(r -> k.add(id(r.getResult())));
+      case org.bukkit.inventory.view.LoomView m -> m.getSelectablePatterns().forEach(r -> k.add(RegistryAccessNames.pattern(r)));
+      case org.bukkit.inventory.view.AnvilView m -> o.addProperty("levels", m.getRepairCost());
+      default -> { }
+    }
+    if (k.size() > 0) o.add("choices", k);
+    return o;
+  }
+  static final class RegistryAccessNames { static String pattern(org.bukkit.block.banner.PatternType t) { var k = io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(io.papermc.paper.registry.RegistryKey.BANNER_PATTERN).getKey(t); return k == null ? "?" : k.getKey(); } }
+  private JsonObject slot(Player p, int n, String how) {
+    ServerPlayer s = nms(p); var m = s.containerMenu;
+    if (n != -999 && (n < 0 || n >= m.slots.size())) throw new No("slots go from 0 to " + (m.slots.size() - 1));
+    var T = net.minecraft.world.inventory.ClickType.PICKUP; int b = 0;
+    switch (how == null ? "left" : how) { case "left" -> { } case "right" -> b = 1; case "shift" -> T = net.minecraft.world.inventory.ClickType.QUICK_MOVE; case "drop" -> { T = net.minecraft.world.inventory.ClickType.THROW; b = 1; } default -> throw new No("how is left, right, shift or drop"); }
+    if (n == -999 && T != net.minecraft.world.inventory.ClickType.PICKUP) throw new No("only left or right outside the menu");
+    m.clicked(n, b, T, s); m.broadcastChanges();
+    return menu(p);
+  }
+  private JsonObject pick(Player p, int n) {
+    ServerPlayer s = nms(p); var m = s.containerMenu;
+    if (m instanceof net.minecraft.world.inventory.MerchantMenu t) { if (n < 0 || n >= t.getOffers().size()) throw new No("no such trade"); t.setSelectionHint(n); t.tryMoveItems(n); }
+    else if (n < 0 || !m.clickMenuButton(s, n)) throw new No("it cannot be chosen now (missing materials or levels?)");
+    m.broadcastChanges(); return menu(p);
+  }
+  private JsonObject name(Player p, String t) {
+    if (!(nms(p).containerMenu instanceof net.minecraft.world.inventory.AnvilMenu a)) throw new No("open an anvil first");
+    if (t == null || t.length() > 50) throw new No("a name of up to 50 letters");
+    a.setItemName(t); a.broadcastChanges(); return menu(p);
+  }
+  private JsonObject wear(Player p, Material m, String where) {
+    EquipmentSlot e = where != null ? part(where) : m.getEquipmentSlot();
+    if (e == EquipmentSlot.HAND) e = EquipmentSlot.OFF_HAND;
+    if (e != EquipmentSlot.OFF_HAND && m.getEquipmentSlot() != e) throw new No(m.getKey().getKey() + " is not worn there");
+    PlayerInventory v = p.getInventory(); int from = -1;
+    for (int i = 0; i < 36 && from < 0; i++) { ItemStack s = v.getItem(i); if (s != null && s.getType() == m) from = i; }
+    if (from < 0) throw new No("you have no " + m.getKey().getKey());
+    ItemStack s = v.getItem(from), old = v.getItem(e);
+    if (old != null && !old.isEmpty() && old.containsEnchantment(org.bukkit.enchantments.Enchantment.BINDING_CURSE)) throw new No("it will not come off");
+    if (e != EquipmentSlot.OFF_HAND && s.getAmount() > 1) { if (old != null && !old.isEmpty()) throw new No("take the other off first"); ItemStack one = s.clone(); one.setAmount(1); s.setAmount(s.getAmount() - 1); v.setItem(from, s); v.setItem(e, one); }
+    else { v.setItem(from, old); v.setItem(e, s); }
+    JsonObject o = new JsonObject(); o.addProperty("worn", m.getKey().getKey()); return o;
+  }
+  private JsonObject unwear(Player p, String where) {
+    PlayerInventory v = p.getInventory(); EquipmentSlot e = part(where); ItemStack s = v.getItem(e);
+    if (s == null || s.isEmpty()) throw new No("nothing is worn there");
+    if (e != EquipmentSlot.OFF_HAND && s.containsEnchantment(org.bukkit.enchantments.Enchantment.BINDING_CURSE)) throw new No("it will not come off");
+    if (v.firstEmpty() < 0) throw new No("your bag is full");
+    v.setItem(e, null); v.addItem(s); return new JsonObject();
+  }
+  static String text(org.bukkit.block.Sign g) {
+    StringBuilder b = new StringBuilder();
+    for (var side : org.bukkit.block.sign.Side.values()) { String t = String.join("\n", g.getSide(side).lines().stream().map(Hands::plain).toList()).strip(); if (!t.isEmpty()) { if (b.length() > 0) b.append("\n--- back ---\n"); b.append(t); } }
+    return b.toString();
+  }
+  static net.kyori.adventure.text.Component words(String s, int max) { s = s.replaceAll("[\\p{Cntrl}&&[^\n]]", ""); return net.kyori.adventure.text.Component.text(s.length() > max ? s.substring(0, max) : s); }
+  private JsonObject write(Player p, Block b, JsonArray lines) {
+    if (!(b.getState() instanceof org.bukkit.block.Sign g)) throw new No("no sign there");
+    if (g.isWaxed()) throw new No("that sign is waxed");
+    if (lines == null || lines.size() > 4) throw new No("up to 4 lines");
+    for (int i = 0; i < 4; i++) g.getSide(org.bukkit.block.sign.Side.FRONT).line(i, words(i < lines.size() ? lines.get(i).getAsString() : "", 24));
+    g.update(); JsonObject o = new JsonObject(); o.addProperty("text", text(g)); return o;
+  }
+  private JsonObject read(Player p, Block b) {
+    JsonObject o = new JsonObject(); var st = b.getState();
+    if (st instanceof org.bukkit.block.Sign g) { o.addProperty("text", text(g)); return o; }
+    if (st instanceof org.bukkit.block.Lectern l && l.getInventory().getItem(0) instanceof ItemStack s && s.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta m) return pages(m);
+    throw new No("nothing to read there");
+  }
+  static JsonObject pages(org.bukkit.inventory.meta.BookMeta m) {
+    JsonObject o = new JsonObject(); if (m.hasTitle()) o.addProperty("title", m.getTitle()); if (m.hasAuthor()) o.addProperty("author", m.getAuthor());
+    JsonArray a = new JsonArray(); m.pages().forEach(c -> a.add(plain(c))); o.add("pages", a); return o;
+  }
+  /** with pages: write the book and quill you carry, and with a title sign it. Without: read the first book you carry. */
+  private JsonObject book(Player p, JsonObject q) {
+    PlayerInventory v = p.getInventory(); boolean w = q.has("pages") && !q.get("pages").isJsonNull(); String title = str(q, "title");
+    for (int i = 0; i < 36; i++) { ItemStack s = v.getItem(i); if (s == null || !(s.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta m) || w && s.getType() != Material.WRITABLE_BOOK) continue;
+      if (!w) { if (title != null && !title.equals(m.getTitle())) continue; return pages(m); }
+      JsonArray a = q.getAsJsonArray("pages"); if (a.size() > 100) throw new No("up to 100 pages");
+      List<net.kyori.adventure.text.Component> t = new ArrayList<>(); a.forEach(x -> t.add(words(x.getAsString(), 1023)));
+      if (title != null) { if (title.isBlank() || title.length() > 32) throw new No("a title of up to 32 letters"); s = new ItemStack(Material.WRITTEN_BOOK); m = (org.bukkit.inventory.meta.BookMeta) s.getItemMeta(); m.setTitle(title); m.setAuthor(p.getName()); }
+      m.pages(t); s.setItemMeta(m); v.setItem(i, s); return pages(m); }
+    throw new No(w ? "you have no writable_book" : "you have no such book");
+  }
+
+  /** Riding: the client of a player steers a boat or horse; these bodies have none, so the world does it, at the same speed. */
+  private void drive(Player p, double x, double z, CompletableFuture<JsonObject> f) {
+    if (!(p.getVehicle() instanceof Vehicle v)) throw new No("you are not riding");
+    if (v instanceof Minecart) throw new No("a minecart goes where its rails and its speed take it");
+    if (!v.getPassengers().isEmpty() && v.getPassengers().get(0) != p) throw new No("someone else is steering");
+    if (v instanceof AbstractHorse h && (!h.isTamed() || h.getInventory().getSaddle() == null)) throw new No(h.isTamed() ? "it needs a saddle" : "it is not tame: sit on it until it lets you");
+    if (!(v instanceof Boat) && !(v instanceof AbstractHorse)) throw new No("it cannot be steered yet");
+    double pace = v instanceof AbstractHorse h ? h.getAttribute(org.bukkit.attribute.Attribute.MOVEMENT_SPEED).getValue() * 2.15 : .4;
+    var e = ((org.bukkit.craftbukkit.entity.CraftEntity) v).getHandle();
+    new org.bukkit.scheduler.BukkitRunnable() { int t = 0, still = 0; double fall = 0;
+      void end(String why) { cancel(); if (why != null) { f.completeExceptionally(new No(why)); return; } Location l = v.getLocation(); JsonObject o = new JsonObject(); o.addProperty("x", l.getBlockX()); o.addProperty("y", l.getBlockY()); o.addProperty("z", l.getBlockZ()); f.complete(o); }
+      public void run() {
+        if (!p.isOnline() || p.getVehicle() != v) { end("you are no longer riding"); return; }
+        double dx = x - e.getX(), dz = z - e.getZ(), d = Math.hypot(dx, dz);
+        if (d < 1.5) { end(null); return; }
+        if (++t > 700) { end(null); return; }
+        boolean water = v.getLocation().getBlock().isLiquid(); double sp = Math.min(d, v instanceof Boat && !water ? .06 : pace);
+        fall = water || e.onGround() ? 0 : Math.min(fall + .08, 1.5);
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)); e.setYRot(yaw); if (v instanceof LivingEntity) { e.setYHeadRot(yaw); e.setYBodyRot(yaw); }
+        double bx = e.getX(), bz = e.getZ();
+        e.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(dx / d * sp, v instanceof Boat && water ? 0 : -Math.max(fall, .08), dz / d * sp));
+        if (Math.hypot(e.getX() - bx, e.getZ() - bz) < sp * .2) { if (++still > 20) end("stopped by something at " + v.getLocation().getBlockX() + "," + v.getLocation().getBlockY() + "," + v.getLocation().getBlockZ()); } else still = 0;
+      } }.runTaskTimer(this, 1, 1);
+  }
+
+  // ---- what a body feels ----
+  private final Map<String, Integer> felt = new HashMap<>();
+  private void feel(Player p, String s) { p.sendMessage(net.kyori.adventure.text.Component.text("(" + s + ")")); }
+  private boolean agent(Entity e) { return e instanceof Player p && agents.contains(p.getName().toLowerCase(Locale.ROOT)); }
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void hurt(org.bukkit.event.entity.EntityDamageEvent e) {
+    if (!agent(e.getEntity()) || e.getFinalDamage() <= 0) return;
+    Player p = (Player) e.getEntity(); String by, key;
+    double left = Math.max(0, Math.round((p.getHealth() - e.getFinalDamage()) * 10) / 10.0);
+    if (e instanceof org.bukkit.event.entity.EntityDamageByEntityEvent d) {
+      Entity a = d.getDamager(); String with = "";
+      if (a instanceof Projectile j) { with = " with " + (a instanceof AbstractArrow ? "an arrow" : a.getType().getKey().getKey()); if (j.getShooter() instanceof Entity s) a = s; }
+      else if (a instanceof LivingEntity l && l.getEquipment() != null) { ItemStack s = l.getEquipment().getItemInMainHand(); with = s.isEmpty() ? a instanceof Player ? " with bare hands" : "" : " with " + id(s); }
+      by = (a instanceof Player ? a.getName() : "a " + a.getType().getKey().getKey()) + " (id " + a.getEntityId() + ") hit you" + with; key = null;
+    } else { by = "you are hurt by " + e.getCause().name().toLowerCase(Locale.ROOT).replace('_', ' '); key = p.getName() + e.getCause(); }
+    int now = Bukkit.getCurrentTick();
+    if (key != null) { if (now - felt.getOrDefault(key, -999) < 60) return; felt.put(key, now); }
+    feel(p, by + "; health " + left);
+  }
+  @EventHandler public void fish(org.bukkit.event.player.PlayerFishEvent e) {
+    if (!agent(e.getPlayer())) return;
+    if (e.getState() == org.bukkit.event.player.PlayerFishEvent.State.BITE) feel(e.getPlayer(), "a fish bites: click the rod now");
+    if (e.getState() == org.bukkit.event.player.PlayerFishEvent.State.CAUGHT_FISH && e.getCaught() instanceof Item i) feel(e.getPlayer(), "you caught " + id(i.getItemStack()));
   }
 }

@@ -52,7 +52,7 @@ const calls = {
   },
   log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
 }
-const MOVES = new Set(['walk', 'wait'])
+const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'touch', 'dismount', 'heard'])
 function call(op, a) {
   if (calls[op]) return calls[op](a)
   const r = ask(op, a[0] ?? {})
@@ -74,7 +74,7 @@ const PRELUDE = `(() => {
     find: (what, max) => c('find', what, max),
     dig: (x, y, z) => soft(() => c('dig', { x, y, z }), /^nothing to dig/),
     place: (x, y, z, item) => { const n = String(item).split('[')[0]; return soft(() => c('place', { x, y, z, item }), new RegExp('^already ' + n.replace(/[^a-z0-9_]/g, '') + ' there')) },
-    use: (x, y, z, item) => c('use', { x, y, z, item }),
+    use: (x, y, z, item, side) => c('use', { x, y, z, item, side }),
     hold: item => c('hold', { item }),
     craft: (item, count) => c('craft', { item, count }),
     put: (x, y, z, item, count, slot) => c('put', { x, y, z, item, count, slot }),
@@ -83,6 +83,25 @@ const PRELUDE = `(() => {
     drop: (item, count) => c('drop', { item, count }),
     attack: id => c('attack', { id }),
     walk: (x, y, z, near) => c('walk', { x, y, z, near }),
+    aim: (x, y, z) => c('aim', y === undefined ? { id: x } : { x, y, z }),
+    click: (item, hold) => c('click', { item, hold }),
+    touch: (id, item) => c('touch', { id, item }),
+    keys: (keys, sec) => c('keys', { keys: typeof keys === 'string' ? [keys] : keys, sec }),
+    sneak: on => c('sneak', { on }),
+    glide: () => c('glide'),
+    drive: (x, z) => c('drive', { x, z }),
+    dismount: () => c('dismount'),
+    open: (x, y, z) => c('open', y === undefined ? { id: x } : { x, y, z }),
+    menu: () => c('menu'),
+    slot: (n, how) => c('slot', { n, how }),
+    pick: n => c('pick', { n }),
+    rename: text => c('name', { text }),
+    close: () => c('close'),
+    wear: (item, slot) => c('wear', { item, slot }),
+    unwear: slot => c('unwear', { slot }),
+    write: (x, y, z, ...lines) => c('write', { x, y, z, lines: lines.flat().map(String) }),
+    read: (x, y, z) => c('readAt', { x, y, z }),
+    book: (pages, title) => c('book', { pages, title }),
     wait: sec => c('wait', { sec }),
     heard: sec => c('heard', { sec }),
     say: text => c('say', { text: String(text) }),

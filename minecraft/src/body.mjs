@@ -2,20 +2,53 @@
 import mineflayer from 'mineflayer'
 import pf from 'mineflayer-pathfinder'
 import { hands } from './hands.mjs'
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const DOOR = /^(?!iron_).*_(door|fence_gate)$/
+const isOpen = b => [true, 'true'].includes(b.getProperties().open)
+const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.bot = null; this.coming = null }
+  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
     if (m?.[1] === this.name) return
     this.heard.push({ n: ++this.told, ...(m ? { from: m[1], said: m[2] } : { event: s }) })
     if (this.heard.length > 100) this.heard.shift()
-    if (m) for (const f of this.ears) f()
+    const hit = /^\((?:a )?(\S+) \(id (\d+)\) hit you/.exec(s)
+    if (hit && hit[1] !== this.name) { const id = +hit[2], who = this.bot?.entities[id]?.username; this.onthreat?.({ why: 'hit', id, what: who ? 'player' : hit[1], ...(who ? { name: who } : {}) }) }
+    const hurt = /^\(you are hurt by (.+?); health/.exec(s)
+    if (hurt) this.onthreat?.({ why: 'hurt', what: hurt[1] })
+    if (m) this.onthreat?.({ why: 'said', name: m[1], said: m[2] })
+    if (m || s[0] === '(') for (const f of this.ears) f() // a voice, or something that happens to the body
   }
   since(n) { return this.heard.filter(h => h.n > n).map(({ n, ...h }) => h) }
-  /** until someone speaks, or the time is up */
+  news(n) { return this.heard.some(h => h.n > n && (h.from || h.event[0] === '(')) }
+  /** Monsters in sight: tell of each one once, and call the reflex when one is close. */
+  #watch(bot) {
+    const told = new Map(); let n = 0
+    bot.on('physicsTick', () => {
+      if (++n % 5 || !bot.entity || bot.health <= 0) return
+      const eye = bot.entity.position.offset(0, 1.6, 0), now = Date.now()
+      const near = Object.values(bot.entities).filter(e => e.type === 'hostile' && !PEACEFUL.includes(e.name)).map(e => ({ e, d: e.position.distanceTo(bot.entity.position) })).filter(o => o.d < Math.max(12, this.range)).sort((a, b) => a.d - b.d)
+      for (const { e, d } of near) {
+        const to = e.position.offset(0, (e.height || 1) * 0.8, 0).minus(eye), far = to.norm()
+        if (bot.world.raycast(eye, to.scaled(1 / far), far)) continue // a wall between
+        if (now - (told.get(e.id) ?? 0) > 60000) this.hear(`(a ${e.name} (id ${e.id}) is ${Math.round(d)} blocks away)`)
+        told.set(e.id, now)
+        if (d <= this.range) { this.onthreat?.({ why: 'near', id: e.id, what: e.name }); break }
+      }
+      if (told.size > 200) told.clear()
+    })
+  }
+  /** a reflex takes the body over until `calm` */
+  async seize(calm) {
+    this.calm = calm; calm.then(() => { if (this.calm === calm) this.calm = null })
+    this.walking?.(new Error('interrupted')); this.bot?.clearControlStates()
+    await hands(this.name, 'interrupt').catch(() => {})
+  }
+  /** until someone speaks, something happens to us, or the time is up */
   listen(sec) { return new Promise(ok => { const f = () => { clearTimeout(t); this.ears.delete(f); ok() }; const t = setTimeout(f, sec * 1000); this.ears.add(f) }) }
   /** come into the world, unless already there */
   come() {
@@ -27,9 +60,7 @@ export class Body {
     const bot = mineflayer.createBot({ host: '127.0.0.1', port: +(process.env.MC_PORT || 25565), username: this.name, auth: 'offline', version: '1.21.11', hideErrors: true, checkTimeoutInterval: 60000 })
     this.bot = bot
     bot.loadPlugin(pathfinder)
-    let hp = 20
     bot.on('messagestr', m => this.hear(m.slice(0, 300)))
-    bot.on('health', () => { if (bot.health < hp - 0.5) this.hear(`(you were hurt: health ${bot.health.toFixed(1)})`); hp = bot.health })
     bot.on('death', () => this.hear('(you died; what you carried lies where you fell)'))
     // a body left to itself in deep water keeps its head up
     let afloat = false
@@ -37,6 +68,7 @@ export class Body {
       const under = !bot.pathfinder?.goal && bot.blockAt(bot.entity.position.offset(0, 1.4, 0))?.name === 'water'
       if (under !== afloat) { afloat = under; bot.setControlState('jump', under) }
     })
+    this.#watch(bot)
     bot.on('error', () => {})
     bot.on('end', () => { bot.ready = false; if (this.bot === bot) this.bot = null })
     await new Promise((ok, no) => {
@@ -49,11 +81,11 @@ export class Body {
     bot.physics.playerHalfWidth = 0.30001
     const m = new Movements(bot)
     Object.assign(m, { canDig: false, allow1by1towers: false, allowParkour: false, scafoldingBlocks: [], maxDropDown: 3 })
-    // an open door is a way through; the path finder takes every door for a wall
+    // Doors and gates that a hand can open are ways through; #doors() works them on the way.
     const plain = m.getBlock.bind(m)
     m.getBlock = (...a) => {
       const b = plain(...a)
-      if (/_(door|gate)$/.test(b.name ?? '') && [true, 'true'].includes(b.getProperties?.().open)) { b.safe = true; b.physical = false; b.height = b.position?.y ?? b.height }
+      if (DOOR.test(b.name ?? '')) { b.safe = true; b.physical = false; b.height = b.position?.y ?? b.height }
       return b
     }
     bot.pathfinder.setMovements(m)
@@ -67,7 +99,12 @@ export class Body {
     const n = [x, z, near].every(Number.isFinite) && (y === undefined || y === null || Number.isFinite(y))
     if (!n) throw new Error('walk(x, y, z) needs numbers')
     const goal = y == null ? new goals.GoalNearXZ(x, z, Math.max(near, 1)) : new goals.GoalNear(x, y, z, near)
-    const bot = this.bot, began = Date.now()
+    const bot = this.bot; let began = Date.now()
+    if (bot.vehicle) { // the library does not always notice that a ride is over
+      if ((await hands(this.name, 'info')).riding) throw new Error('you are riding: drive, or dismount first')
+      bot.vehicle = null
+    }
+    if (bot.isSleeping) throw new Error('you are in bed: keys(["jump"], 0.2) gets you up')
     for (let tries = 0; ; tries++) {
       try {
         await this.#go(bot, goal, began)
@@ -75,17 +112,80 @@ export class Body {
         throw new Error(tries < 2 ? 'stuck: stopped short' : 'no way through')
       } catch (e) {
         if (!this.bot) throw new Error('not in the world')
-        if (/^stuck/.test(e.message) && tries < 6) { await this.#shove(bot, x, z, tries); if (this.bot) continue; throw new Error('not in the world') }
-        const a = this.at()
-        throw new Error(`could not get there (${String(e.message).slice(0, 80)}); you are at ${a.x},${a.y},${a.z}`)
+        if (e.message === 'interrupted') { await this.calm; if (!this.bot) throw new Error('not in the world'); began = Date.now(); tries = -1; continue }
+        if (/^stuck/.test(e.message) && tries < 3) { await this.#shove(bot, x, z, tries); if (this.bot) continue; throw new Error('not in the world') }
+        const a = this.at(), by = this.#beside()
+        throw new Error(`could not get there (${String(e.message).slice(0, 80)}); you are at ${a.x},${a.y},${a.z}${by ? ', beside ' + by : ''}`)
       }
     }
     return this.at()
   }
+  /** doors and gates next to the body, for when it is stuck */
+  #beside() {
+    const p = this.bot.entity.position.floored(), out = []
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
+      const b = this.bot.blockAt(p.offset(x, 0, z))
+      if (/_(door|fence_gate)$/.test(b?.name ?? '')) out.push(`${b.name} (${isOpen(b) ? 'open' : 'shut'}) at ${b.position.x},${b.position.y},${b.position.z}`)
+    }
+    return out.join(', ')
+  }
+  /** While walking: open the door ahead, shut it again behind. An open door stands across the other way, so which is right depends on the way we go. */
+  #doors(bot) {
+    let path = [], busy = false
+    const opened = this.ajar, onPath = r => {
+      for (const n of opened.values()) if (far(n) >= 0.6) n.through = false
+      path = r.path.map(n => {
+        const c = { x: Math.floor(n.x), y: Math.floor(n.y), z: Math.floor(n.z) }
+        // the path finder means to stand on top of the door, higher each time it looks: put that step back on the sill
+        for (let y = c.y; y > c.y - 6; y--) {
+          const b = bot.blockAt(bot.entity.position.clone().set(c.x, y, c.z))
+          if (b && DOOR.test(b.name) && b.getProperties().half !== 'upper') { c.y = y; n.x = c.x + 0.5; n.y = y; n.z = c.z + 0.5; break }
+          if (b && b.boundingBox === 'block' && !DOOR.test(b.name)) break
+        }
+        return c
+      })
+    }
+    const work = async pos => { busy = true; try { await hands(this.name, 'use', { x: pos.x, y: pos.y, z: pos.z }) } catch {} finally { busy = false } }
+    const far = pos => Math.hypot(bot.entity.position.x - pos.x - 0.5, bot.entity.position.z - pos.z - 0.5)
+    const tick = () => {
+      if (busy || !bot.entity) return
+      for (let i = 0; i < path.length; i++) {
+        const n = path[i], b = bot.blockAt(bot.entity.position.clone().set(n.x, n.y, n.z))
+        if (!b || !DOOR.test(b.name) || far(n) > 2.4) continue
+        const q = path[i + 1] ?? path[i - 1] ?? bot.entity.position.floored(), along = Math.abs(q.x - n.x) > Math.abs(q.z - n.z) ? 'x' : 'z'
+        const face = b.getProperties().facing, axis = face === 'east' || face === 'west' ? 'x' : 'z'
+        const want = b.name.endsWith('gate') || axis === along
+        if (isOpen(b) !== want) { const k = `${n.x},${n.y},${n.z}`; if (!opened.has(k)) opened.set(k, { ...n, was: isOpen(b) }); return work(n) }
+      }
+      for (const [k, n] of opened) {
+        if (far(n) < 0.6) n.through = true
+        // shut it once we have gone through, or when the way no longer leads there
+        if (far(n) < 1.4 || (!n.through && path.some(p => p.x === n.x && p.z === n.z))) continue
+        const someone = Object.values(bot.entities).some(e => e !== bot.entity && Math.hypot(e.position.x - n.x - 0.5, e.position.z - n.z - 0.5) < 1.3)
+        if (someone) continue
+        opened.delete(k)
+        path = path.slice(path.findLastIndex(p => p.x === n.x && p.z === n.z) + 1) // it is behind us now
+        const b = bot.blockAt(bot.entity.position.clone().set(n.x, n.y, n.z))
+        if (b && DOOR.test(b.name) && isOpen(b) !== n.was) return work(n)
+      }
+    }
+    bot.on('path_update', onPath); bot.on('physicsTick', tick)
+    return async () => {
+      bot.removeListener('path_update', onPath); path = []
+      for (let i = 0; i < 4 && opened.size && this.bot === bot; i++) await sleep(100) // the one just behind
+      bot.removeListener('physicsTick', tick)
+      for (const [k, n] of opened) { // stopped right beside it; if it is too close to shut, the next walk does it
+        const b = this.bot === bot && far(n) > 0.85 && bot.blockAt(bot.entity.position.clone().set(n.x, n.y, n.z))
+        if (b) opened.delete(k)
+        if (b && DOOR.test(b.name) && isOpen(b) !== n.was) await work(n)
+      }
+    }
+  }
   async #go(bot, goal, began) {
+    const done = this.#doors(bot)
     let t, was = bot.entity.position.clone(), still = 0
     try {
-      const stuck = new Promise((_, no) => { t = setInterval(() => {
+      const stuck = new Promise((_, no) => { this.walking = no; t = setInterval(() => {
         const p = bot.entity?.position
         if (!p || bot !== this.bot) return no(new Error('not in the world'))
         if (Date.now() - began > 90000) return no(new Error('it took too long'))
@@ -93,7 +193,7 @@ export class Body {
           no(new Error('stuck: something holds or blocks you'))
       }, 500) })
       await Promise.race([bot.pathfinder.goto(goal), stuck])
-    } finally { clearInterval(t); bot.pathfinder?.setGoal(null) }
+    } finally { clearInterval(t); bot.pathfinder?.setGoal(null); await done() }
   }
   /** stuck: push on, jumping, a little to one side each time */
   async #shove(bot, x, z, tries) {
@@ -103,6 +203,45 @@ export class Body {
     bot.setControlState('forward', true); bot.setControlState('jump', true)
     await new Promise(r => setTimeout(r, 1200))
     bot.clearControlStates()
+  }
+  /** look at a place, or with one number at a creature */
+  async aim({ x, y, z, id }) {
+    const bot = this.bot
+    let to
+    if (id !== undefined) { const e = bot.entities[id]; if (!e) throw new Error('no such creature in sight'); to = e.position.offset(0, (e.height || 1) * 0.6, 0) }
+    else {
+      if (![x, y, z].every(Number.isFinite)) throw new Error('aim(x, y, z) or aim(id)')
+      const mid = [x, y, z].every(Number.isInteger) ? 0.5 : 0 // whole numbers mean the middle of a block
+      to = bot.entity.position.clone(); to.set(x + mid, y + mid, z + mid)
+    }
+    await bot.lookAt(to, true); await sleep(120)
+    return { yaw: Math.round(180 - bot.entity.yaw * 180 / Math.PI) % 360, pitch: Math.round(-bot.entity.pitch * 180 / Math.PI) }
+  }
+  /** hold keys down for a while */
+  async keys({ keys, sec = 0.5 }) {
+    const all = ['forward', 'back', 'left', 'right', 'jump', 'sneak', 'sprint']
+    if (!Array.isArray(keys) || !keys.length || keys.some(k => !all.includes(k))) throw new Error('keys are ' + all.join(', '))
+    const bot = this.bot
+    if (bot.isSleeping) { await bot.wake(); return this.at() }
+    for (const k of keys) bot.setControlState(k, true)
+    await sleep(Math.min(Math.max(+sec || 0, 0.05), 10) * 1000)
+    if (this.bot === bot) for (const k of keys) bot.setControlState(k, false)
+    await sleep(100)
+    return this.at()
+  }
+  async sneak({ on = true }) { this.bot.setControlState('sneak', !!on); await sleep(100); return { sneaking: !!on } }
+  /** the right button with something in hand; what must be held (a bow, a shield, food) is held */
+  async click({ item, hold }) {
+    const r = await hands(this.name, 'click', { item })
+    if (!r.using) return {}
+    await sleep(Math.min(Math.max(hold === undefined || hold === null ? 1.8 : +hold || 0, 0.05), 20) * 1000)
+    await hands(this.name, 'release')
+    return {}
+  }
+  async glide() {
+    const bot = this.bot
+    if (bot.entity.onGround) throw new Error('jump off something first')
+    await bot.elytraFly(); return {}
   }
   say(s) { this.bot.chat(String(s).replace(/[\r\n]+/g, ' ').replace(/^\/+/, '').slice(0, 240)) }
 }

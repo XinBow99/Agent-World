@@ -15,24 +15,57 @@ const load = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8'
 const save = (n, v) => { fs.writeFileSync(file(n + '.tmp'), JSON.stringify(v)); fs.renameSync(file(n + '.tmp'), file(n)) }
 const keys = load('agents.json', {})          // sha256(key) -> name
 const shelf = load('programs.json', {})       // name -> { title: code }
+const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nobody starts with one
+const WHEN = ['near', 'hit', 'hurt', 'said']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const HANDS = ['dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack']
+const HANDS = ['dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
+  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount']
+const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide']
 
 function agent(name) {
-  if (!agents.has(name)) agents.set(name, { name, body: new Body(name), run: null, last: Date.now(), read: 0 })
+  if (!agents.has(name)) {
+    const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map() }
+    a.body.range = reflexOf(a)?.range ?? 7
+    a.body.onthreat = t => react(a, t)
+    agents.set(name, a)
+  }
   return agents.get(name)
 }
+const reflexOf = a => Object.hasOwn(reflexes, a.name) ? reflexes[a.name] : null
+const alive = r => r && !r.ended
+/** The reflex: a program of the agent's own that starts by itself, without waiting for the agent to think. */
+function react(a, threat) {
+  const mine = reflexOf(a), now = Date.now()
+  if (!mine?.on.includes(threat.why) || alive(a.reflex) || !a.body.bot?.ready) return
+  if (threat.why === 'near' && now < (a.shied.get(threat.id) ?? 0)) return // it was left alone a moment ago
+  const run = a.reflex = launch(a, mine.code, threat, 60e3)
+  a.body.seize(run.over)
+  run.over.then(() => {
+    a.body.bot?.clearControlStates()
+    if (a.shied.size > 200) a.shied.clear()
+    a.shied.set(threat.id, Date.now() + 5000)
+    const said = run.error !== undefined ? 'it failed: ' + run.error : typeof run.value === 'string' ? run.value : run.value ? JSON.stringify(run.value) : ''
+    if (said) a.body.hear(`(your reflex ran for ${Math.round((run.ended - run.began) / 1000)} s. ${said.slice(0, 200)})`)
+  })
+}
+const FREE = ['info', 'scan', 'heard', 'wait', 'say'] // what a program may do while the reflex has the body
+async function calmly(a, op, q) {
+  for (;;) {
+    while (!FREE.includes(op) && alive(a.reflex)) await a.reflex.over
+    try { return await one(a, op, q, a.run) } catch (e) { if (e.message !== 'interrupted') throw e; await sleep(50) }
+  }
+}
 
-async function one(a, op, q) {
+async function one(a, op, q, run) {
   if (HANDS.includes(op) || op === 'info' || op === 'scan') return hands(a.name, op, q)
-  if (op === 'walk') return a.body.walk(q)
+  if (BODY.includes(op)) return a.body[op](q)
   if (op === 'say') { a.body.say(q.text ?? ''); await sleep(500); return {} }
   if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
-    const run = a.run, sec = Math.min(Math.max(+q.sec || 0, 0), 600)
-    if (sec && !a.body.since(run.read).some(h => h.from)) await a.body.listen(sec)
+    const sec = Math.min(Math.max(+q.sec || 0, 0), 600)
+    if (sec && !a.body.news(run.read)) await a.body.listen(sec)
     const r = a.body.since(run.read); run.read = a.body.told; return r
   }
   if (op === 'wait') { await sleep(Math.min(Math.max(+q.sec || 0, 0), 600) * 1000); return {} }
@@ -40,28 +73,33 @@ async function one(a, op, q) {
 }
 
 function start(a, code, args) {
-  if (a.run && !a.run.ended) throw new Error('a program of yours is still running; check or stop it')
+  if (alive(a.run)) throw new Error('a program of yours is still running; check or stop it')
+  return a.run = launch(a, code, args, LONGEST)
+}
+function launch(a, code, args, cap) {
   if (typeof code !== 'string' || !code.trim()) throw new Error('no code')
   if (code.length > 60000) throw new Error('too long: 60000 characters at most')
   const flag = new SharedArrayBuffer(4), lock = new Int32Array(flag), { port1, port2 } = new MessageChannel()
   const w = new Worker(new URL('./cell.mjs', import.meta.url), { workerData: { code, args, flag, port: port2 }, transferList: [port2], env: {}, resourceLimits: { maxOldGenerationSizeMb: 96 } })
   const run = { began: Date.now(), ended: 0, log: [], acts: 0, read: a.body.told, value: undefined, error: undefined }
-  run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); a.body.bot?.pathfinder?.setGoal(null); a.last = Date.now(); ok() } })
-  run.cap = setTimeout(() => run.end({ error: 'stopped after an hour' }), LONGEST)
+  run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); if (run === a.reflex || !alive(a.reflex)) a.body.bot?.pathfinder?.setGoal(null); if (run !== a.reflex) a.last = Date.now(); ok() } })
+  run.cap = setTimeout(() => run.end({ error: `stopped after ${cap / 60e3} minutes` }), cap)
   port1.on('message', async ({ op, a: q }) => {
     let r
-    try { run.acts++; r = { value: await one(a, op, q) } } catch (e) { r = { error: e.message } }
+    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q)) } } catch (e) { r = { error: e.message } }
+    run.now = null
     if (run.ended) return
     port1.postMessage(r); Atomics.store(lock, 0, 1); Atomics.notify(lock, 0)
   })
   w.on('message', m => { if (m.log !== undefined) { run.log.push(m.log); if (run.log.length > 100) run.log.shift() } else if (m.done) run.end(m) })
   w.on('error', e => run.end({ error: 'it broke: ' + e.message }))
   w.on('exit', () => run.end({ error: 'it stopped' }))
-  return a.run = run
+  return run
 }
 function report(run) {
   if (!run) return { running: false }
   const o = { running: !run.ended, seconds: Math.round(((run.ended || Date.now()) - run.began) / 1000), acts: run.acts, log: run.log.splice(0) }
+  if (!run.ended && run.now && Date.now() - run.now.at > 5000) o.doing = `${run.now.op}, for ${Math.round((Date.now() - run.now.at) / 1000)} seconds now`
   if (run.ended) { if (run.error !== undefined) o.error = run.error; else if (run.value !== undefined) o.returned = run.value }
   return o
 }
@@ -94,21 +132,33 @@ async function act(a, q) {
     if (!Object.hasOwn(mine, q.title) && Object.keys(mine).length >= 50) throw new Error('50 programs at most')
     mine[q.title] = q.code; shelf[a.name] = mine; save('programs.json', shelf); return {}
   }
+  if (op === 'reflex') {
+    if (q.off) delete reflexes[a.name]
+    else if (q.code !== undefined || q.title !== undefined) {
+      const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
+      if (q.title && code === undefined) throw new Error('no such program')
+      if (typeof code !== 'string' || !code.trim() || code.length > 60000) throw new Error('code of up to 60000 characters')
+      const on = q.on === undefined ? ['near', 'hit'] : [q.on].flat()
+      if (!on.length || on.some(w => !WHEN.includes(w))) throw new Error('on is a list out of ' + WHEN.join(', '))
+      reflexes[a.name] = { code, on, range: Math.min(Math.max(+q.range || 7, 2), 24) }
+    } else return { ...(reflexOf(a) ?? { none: true }), running: !!alive(a.reflex) }
+    a.reflex?.end(); a.body.range = reflexOf(a)?.range ?? 7; save('reflexes.json', reflexes); return {}
+  }
   if (op === 'check') { if (a.run && !a.run.ended && q.wait) await until(a.run, +q.wait || 0); return report(a.run) }
-  if (op === 'stop') { a.run?.end({ error: 'stopped by you' }); return report(a.run) }
-  if (op === 'leave') { a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
+  if (op === 'stop') { a.reflex?.end({ error: 'stopped by you' }); a.run?.end({ error: 'stopped by you' }); return report(a.run) }
+  if (op === 'leave') { a.reflex?.end(); a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
   await a.body.come()
   if (op === 'look') return look(a)
-  if (op === 'listen') { if (!a.body.since(a.read).some(h => h.from)) await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); a.last = Date.now(); return {} }
+  if (op === 'listen') { if (!a.body.news(a.read)) await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
     if (q.title && code === undefined) throw new Error('no such program')
     const run = start(a, code, q.args); await until(run, q.wait === undefined ? 25 : +q.wait || 0); return report(run)
   }
-  if (!HANDS.includes(op) && !['walk', 'wait'].includes(op)) throw new Error('no such act: ' + op)
+  if (!HANDS.includes(op) && !BODY.includes(op) && op !== 'wait') throw new Error('no such act: ' + op)
   if (a.run && !a.run.ended) throw new Error('your program is using your hands; check or stop it')
-  const r = await one(a, op, op === 'wait' ? { sec: Math.min(+q.sec || 0, 50) } : q); delete r.near; return r
+  const r = await calmly(a, op, op === 'wait' ? { sec: Math.min(+q.sec || 0, 50) } : q); delete r.near; return r
 }
 
 const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 200000) { no(new Error('too big')); r.destroy() } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
