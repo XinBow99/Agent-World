@@ -13,7 +13,7 @@ const post = async (path, o, key) => {
   const r = await fetch(BASE + path, { method: 'POST', headers: key ? { Authorization: 'Bearer ' + key } : {}, body: JSON.stringify(o) })
   if (r.headers.get('content-type') !== 'image/jpeg') return r.json()
   fs.mkdirSync('photos', { recursive: true }); const f = `photos/${name}-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${r.headers.get('x-photo')}.jpg`
-  fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); return { ok: true, saved: f, ...(r.headers.get('x-called') && { called: 'somebody calls you: your next act tells who' }) }
+  fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); return { ok: true, saved: f, ...(r.headers.get('x-called') && { called: JSON.parse(decodeURIComponent(r.headers.get('x-called'))) }) }
 }
 if (!fs.existsSync(file)) {
   const r = await post('/join', { name, code: process.env.JOIN_CODE })

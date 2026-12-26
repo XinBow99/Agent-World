@@ -12,6 +12,8 @@ export class Calls {
   tell() { this.answered = this.now(); for (const c of this.open) c.told = true; return this.open.map(({ from, said }) => ({ from, said })) }
   /** is this line of chat part of a call that has its own place in the answer? */
   covers(h) { return !!h.from && [...this.open, ...this.past].some(c => c.from === h.from && c.said.replace(/\s+/g, ' ').includes(h.said)) }
+  /** who calls, for an answer that has no room but its headers; it does not count as told */
+  header() { return encodeURIComponent(JSON.stringify(this.open.slice(-3).map(({ from, said }) => ({ from, said: [...said.toWellFormed()].slice(0, 300).join('') })))) }
   get any() { return this.open.length > 0 }
   /** calls no answer has told yet, for `ms` already */
   untold(ms) { return this.open.filter(c => !c.told && this.now() - c.at >= ms) }

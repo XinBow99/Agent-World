@@ -139,6 +139,7 @@ public final class Hands extends JavaPlugin implements Listener {
         expected.put(n, System.currentTimeMillis() + 20000);
         f.complete(new JsonObject()); return;
       }
+      if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
       if (op.equals("film")) { f.complete(film(p, q)); return; }
       if (op.equals("event")) { stage.act(p, q, f); return; }

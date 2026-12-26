@@ -36,7 +36,11 @@ function agent(name) {
     const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0, calls: new Calls() }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
-    a.body.onvoice = (who, text) => { if (!ours(who) && talk.person(who, text)) call(who, text) }
+    a.body.onvoice = (who, text) => { if (ours(who) || !talk.person(who, text)) return
+      call(who, text)
+      const l = lost(text, a) // an agent is told in its answer, a person in the chat, for their eyes only
+      if (l.length) hands(who, 'whisper', { text: `【@】沒有叫「${l.join('、')}」的人。在線上的有：${Object.keys(a.body.bot?.players ?? {}).filter(n => n !== who).join('、')}` }).catch(() => {})
+    }
     a.body.onworld = () => { // where its coordinates mean nothing
       if (alive(a.run) && a.run.now?.op !== 'event') a.run.end({ error: 'you were taken to another world, so your program ended' })
       if (alive(a.reflex)) a.reflex.end()
@@ -54,6 +58,8 @@ function call(from, text) {
   to.delete(from)
   for (const n of to) { const a = agent(n); a.calls.ring(from, text); react(a, { why: 'called', name: from, said: text }) }
 }
+/** names called that nobody has, neither an agent nor anyone who is here */
+const lost = (text, a) => { const all = [...Object.values(keys), ...Object.keys(a.body.bot?.players ?? {})].map(n => n.toLowerCase()); return names(text).filter(n => !everyone(n) && !all.includes(n.toLowerCase())) }
 const reflexOf = a => Object.hasOwn(reflexes, a.name) ? reflexes[a.name] : null
 const alive = r => r && !r.ended
 /** The reflex: a program of the agent's own that starts by itself, without waiting for the agent to think. */
@@ -98,8 +104,7 @@ async function one(a, op, q, run) {
   if (op === 'say') {
     let late = false
     const r = talk.ask(a.name, q.text, l => { a.body.say(l); call(a.name, l.join(' ')); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
-    const here = a.body.bot?.players ?? {}, lost = names(q.text).filter(n => !everyone(n) && ![...Object.values(keys), ...Object.keys(here)].some(k => k.toLowerCase() === n.toLowerCase()))
-    if (lost.length) r.nobody = `there is nobody called ${lost.join(', ')}`
+    const l = lost(q.text, a); if (l.length) r.nobody = `there is nobody called ${l.join(', ')}`
     await sleep(500); return r
   }
   if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
@@ -245,7 +250,7 @@ const srv = http.createServer(async (req, res) => {
       let r
       if (q.do !== 'called') a.calls.begin()
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
-      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': 'yes' } : {}) }); return res.end(r.jpeg) }
+      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': a.calls.header() } : {}) }); return res.end(r.jpeg) }
       if (q.do === 'called') return send(r.ok ? 200 : 400, r)
       const heard = a.body.since(a.read).filter(h => !a.calls.covers(h)); a.read = a.body.told // every answer carries what was heard meanwhile
       const called = a.calls.tell(); if (called.length) r = { ok: r.ok, called, ...r } // and before all else who calls

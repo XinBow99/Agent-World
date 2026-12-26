@@ -152,7 +152,7 @@ vm.newFunction('__send', (o, a) => {
 const go = (src, file) => { deadline = Date.now() + THINK; const r = vm.evalCode(src, file); if (r.error) { const e = vm.dump(r.error); r.error.dispose(); return { error: typeof e === 'object' && e ? `${e.name}: ${e.message}${/program\.js:(\d+)/.test(e.stack) ? ' (line ' + (RegExp.$1 - 1) + ')' : ''}` : String(e) } } const v = vm.dump(r.value); r.value.dispose(); return { value: v } }
 go(PRELUDE, 'prelude.js')
 // the answer leaves as text, so no live object crosses over
-let r = go(`((f, a, text) => text(f(a)))(args => {\n${code}\n}, ${JSON.stringify(args ?? null)}, JSON.stringify)`, 'program.js')
+let r = go(`((f, a, text) => text(f(a)))(args => {\n${code}\n}, ${JSON.stringify(args ?? {})}, JSON.stringify)`, 'program.js')
 if (typeof r.value === 'string') { try { r.value = JSON.parse(r.value) } catch { r.value = undefined } }
 if (r.error?.includes('interrupted')) r.error = 'it thought for over 3 seconds without doing anything'
 parentPort.postMessage({ done: true, ...r })
