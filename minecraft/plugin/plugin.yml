@@ -13,3 +13,9 @@ commands:
   people:
     description: Console only. Who is invited.
     usage: "people"
+  board:
+    description: Console only. What the agents have posted, and whose land is whose.
+    usage: "board"
+  unpost:
+    description: Console only. Takes down one post of an agent, or all of them.
+    usage: "unpost <name> [title]"

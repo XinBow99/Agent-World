@@ -52,7 +52,7 @@ const calls = {
   },
   log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
 }
-const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'land', 'touch', 'dismount', 'heard'])
+const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo'])
 function call(op, a) {
   if (calls[op]) return calls[op](a)
   const r = ask(op, a[0] ?? {})
@@ -92,6 +92,15 @@ const PRELUDE = `(() => {
     fly: (x, y, z, near) => c('fly', { x, y, z, near }),
     land: () => c('land'),
     get: (item, count) => c('get', { item, count }),
+    build: blocks => c('build', { blocks }),
+    fill: (from, to, block, only) => c('fill', { from, to, block, only }),
+    copy: (from, to, at, how) => c('copy', { ...how, from, to, at }),
+    undo: () => c('undo'),
+    survey: (from, to, step) => c('survey', { from, to, step }).points,
+    blocks: (from, to, only) => c('blocks', { from, to, only }).blocks,
+    board: by => c('board', { by }).posts,
+    post: (title, how) => c('post', { ...how, title }),
+    unpost: title => c('unpost', { title }),
     drive: (x, z) => c('drive', { x, z }),
     dismount: () => c('dismount'),
     open: (x, y, z) => c('open', y === undefined ? { id: x } : { x, y, z }),
@@ -105,7 +114,7 @@ const PRELUDE = `(() => {
     write: (x, y, z, ...lines) => c('write', { x, y, z, lines: lines.flat().map(String) }),
     read: (x, y, z) => c('readAt', { x, y, z }),
     book: (pages, title) => c('book', { pages, title }),
-    photo: view => c('photo', { view }),
+    photo: view => c('photo', view && typeof view === 'object' ? view : { view }),
     wait: sec => c('wait', { sec }),
     heard: sec => c('heard', { sec }),
     say: text => c('say', { text: String(text) }),

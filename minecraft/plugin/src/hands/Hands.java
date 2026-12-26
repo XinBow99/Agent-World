@@ -68,6 +68,9 @@ public final class Hands extends JavaPlugin implements Listener {
       for (String c : List.of("invite", "uninvite", "people")) getCommand(c).setExecutor(people);
       if ("off".equalsIgnoreCase(System.getenv("LOGIN"))) getLogger().warning("LOGIN is off: whoever knows a name can come in as that person. Only for a server nobody else can reach.");
       else getServer().getPluginManager().registerEvents(people, this);
+      board = new Board(getDataFolder().toPath().resolve("board.json"), this::agent); build = new Build(this, board, this::agent);
+      getServer().getPluginManager().registerEvents(board, this);
+      for (String c : List.of("board", "unpost")) getCommand(c).setExecutor(board);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -83,7 +86,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people;
+  private People people; private Board board; private Build build;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -100,10 +103,10 @@ public final class Hands extends JavaPlugin implements Listener {
     try {
       String given = String.valueOf(x.getRequestHeaders().getFirst("X-Token"));
       if (!MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) throw new No("bad token");
-      JsonObject q = JsonParser.parseString(new String(x.getRequestBody().readNBytes(65536), StandardCharsets.UTF_8)).getAsJsonObject();
+      JsonObject q = JsonParser.parseString(new String(x.getRequestBody().readNBytes(12 << 20), StandardCharsets.UTF_8)).getAsJsonObject();
       CompletableFuture<JsonObject> f = new CompletableFuture<>();
       Bukkit.getScheduler().runTask(this, () -> begin(q, f));
-      out = f.get(40, TimeUnit.SECONDS);
+      out = f.get(q.has("op") && Build.OPS.contains(q.get("op").getAsString()) ? 110 : 40, TimeUnit.SECONDS);
       out.addProperty("ok", true);
     } catch (Exception e) {
       Throwable c = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
@@ -136,7 +139,9 @@ public final class Hands extends JavaPlugin implements Listener {
         f.complete(new JsonObject()); return;
       }
       Player p = who(name);
-      if (op.equals("film")) { f.complete(film(p, str(q, "view"))); return; }
+      if (op.equals("film")) { f.complete(film(p, q)); return; }
+      if (Board.OPS.contains(op)) { f.complete(board.act(op, p, q)); return; }
+      if (Build.OPS.contains(op)) { build.start(op, p, q, f); return; }
       // a reflex takes over: digging under way is dropped, and the hands are free
       if (op.equals("interrupt")) { turn.merge(p.getUniqueId(), 1, Integer::sum); free.remove(p.getUniqueId()); f.complete(new JsonObject()); return; }
       int mine = turn.getOrDefault(p.getUniqueId(), 0);
@@ -159,7 +164,7 @@ public final class Hands extends JavaPlugin implements Listener {
       case "info": return 0;
       case "scan": return 2;
       case "dig": {
-        Block b = at(p, q); mayDig(b);
+        Block b = far(p, q); mayDig(b, maker(p));
         if (maker(p)) return 1;
         String tool = str(q, "tool"); choose(p, b, tool);
         float s = b.getBreakSpeed(p);
@@ -180,8 +185,8 @@ public final class Hands extends JavaPlugin implements Listener {
     return switch (op) {
       case "info" -> info(p);
       case "scan" -> scan(p);
-      case "dig" -> dig(p, at(p, q), str(q, "tool"));
-      case "place" -> place(p, at(p, q), str(q, "item"));
+      case "dig" -> dig(p, far(p, q), str(q, "tool"), str(q, "tag"));
+      case "place" -> place(p, far(p, q), str(q, "item"), str(q, "tag"));
       case "use" -> use(p, at(p, q), str(q, "item"), str(q, "side"));
       case "get" -> get(p, mat(str(q, "item")), num(q, "count", 1));
       case "flying" -> { if (!p.getAllowFlight()) throw new No("you can fly only in creative mode"); p.setFlying(q.get("on").getAsBoolean()); yield new JsonObject(); }
@@ -223,12 +228,15 @@ public final class Hands extends JavaPlugin implements Listener {
     Material m = s == null ? null : Material.matchMaterial(s.replaceAll("\\[.*", ""));
     if (m == null) throw new No("no such item: " + s); return m;
   }
-  static Block at(Player p, JsonObject q) {
+  /** who builds in creative mode reaches as far as they see */
+  static Block far(Player p, JsonObject q) { return at(p, q, maker(p) ? 96 : REACH); }
+  static Block at(Player p, JsonObject q) { return at(p, q, REACH); }
+  static Block at(Player p, JsonObject q, int reach) {
     int x = (int) Math.floor(q.get("x").getAsDouble()), y = (int) Math.floor(q.get("y").getAsDouble()), z = (int) Math.floor(q.get("z").getAsDouble());
     Location e = p.getEyeLocation();
     double d = Math.sqrt(Math.pow(x + .5 - e.getX(), 2) + Math.pow(y + .5 - e.getY(), 2) + Math.pow(z + .5 - e.getZ(), 2));
-    if (!(d <= REACH)) throw new No(String.format(Locale.ROOT, "%d,%d,%d is %.0f away; you reach %d", x, y, z, d, REACH));
-    World w = p.getWorld();
+    if (!(d <= reach)) throw new No(String.format(Locale.ROOT, "%d,%d,%d is %.0f away; you reach %d", x, y, z, d, reach));
+    World w = p.getWorld(); if (!w.isChunkLoaded(x >> 4, z >> 4)) throw new No("too far: go nearer");
     if (y < w.getMinHeight() || y >= w.getMaxHeight()) throw new No("outside the world");
     return w.getBlockAt(x, y, z);
   }
@@ -237,9 +245,9 @@ public final class Hands extends JavaPlugin implements Listener {
     for (Direction d : Direction.values()) if (!w.getBlockState(c.relative(d)).isSolidRender()) return true;
     return false;
   }
-  static void mayDig(Block b) {
+  static void mayDig(Block b, boolean maker) {
     if (b.getType().isAir() || b.isLiquid()) throw new No("nothing to dig there (" + id(b) + ")");
-    if (!open(((org.bukkit.craftbukkit.CraftWorld) b.getWorld()).getHandle(), new BlockPos(b.getX(), b.getY(), b.getZ()))) throw new No("buried: dig what covers it first");
+    if (!maker && !open(((org.bukkit.craftbukkit.CraftWorld) b.getWorld()).getHandle(), new BlockPos(b.getX(), b.getY(), b.getZ()))) throw new No("buried: dig what covers it first");
   }
   static void swap(Player p, int slot) {
     PlayerInventory v = p.getInventory(); int h = v.getHeldItemSlot();
@@ -291,13 +299,13 @@ public final class Hands extends JavaPlugin implements Listener {
   static int count(Player p, Material m) { int n = 0; for (ItemStack s : p.getInventory().getContents()) if (s != null && s.getType() == m) n += s.getAmount(); return n; }
   static void give(Player p, ItemStack s) { for (ItemStack r : p.getInventory().addItem(s).values()) p.getWorld().dropItem(p.getLocation(), r); }
   /** the block and its neighbours as they are now, so a program's picture stays true */
-  static JsonArray near(Block b) {
+  static JsonArray near(Block b, boolean all) {
     JsonArray a = new JsonArray();
     int[][] o = {{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
     ServerLevel w = ((org.bukkit.craftbukkit.CraftWorld) b.getWorld()).getHandle();
     for (int[] d : o) {
       int x = b.getX() + d[0], y = b.getY() + d[1], z = b.getZ() + d[2];
-      JsonArray c = new JsonArray(); c.add(x); c.add(y); c.add(z); c.add(seen(w, new BlockPos(x, y, z))); a.add(c);
+      JsonArray c = new JsonArray(); c.add(x); c.add(y); c.add(z); c.add(all ? Build.full(w.getBlockState(new BlockPos(x, y, z))) : seen(w, new BlockPos(x, y, z))); a.add(c);
     }
     return a;
   }
@@ -313,7 +321,7 @@ public final class Hands extends JavaPlugin implements Listener {
     ServerLevel w = nms(p).level();
     int cx = e.getBlockX(), cy = e.getBlockY(), cz = e.getBlockZ(), r = REACH;
     Map<String, Integer> pal = new LinkedHashMap<>(); StringBuilder sb = new StringBuilder();
-    Map<BlockState, String> names = new IdentityHashMap<>();
+    Map<BlockState, String> names = new IdentityHashMap<>(); boolean all = maker(p); // ores are no secret to one who has everything
     BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
     int last = -1, run = 0;
     for (int y = cy - r; y <= cy + r; y++) for (int z = cz - r; z <= cz + r; z++) for (int x = cx - r; x <= cx + r; x++) {
@@ -322,7 +330,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (y < bw.getMinHeight() || y >= bw.getMaxHeight()) n = "void";
       else {
         BlockState s = w.getBlockState(m);
-        n = s.isSolidRender() && !open(w, m) ? "buried" : names.computeIfAbsent(s, k -> CraftBlockData.fromData(k).getAsString().substring(10));
+        n = !all && s.isSolidRender() && !open(w, m) ? "buried" : names.computeIfAbsent(s, k -> CraftBlockData.fromData(k).getAsString().substring(10));
       }
       Integer i = pal.get(n); if (i == null) { i = pal.size(); pal.put(n, i); }
       if (i == last) run++; else { if (run > 0) sb.append(last).append('*').append(run).append(' '); last = i; run = 1; }
@@ -341,6 +349,7 @@ public final class Hands extends JavaPlugin implements Listener {
     o.addProperty("health", Math.round(p.getHealth() * 10) / 10.0); o.addProperty("food", p.getFoodLevel());
     o.addProperty("mode", p.getGameMode().name().toLowerCase(Locale.ROOT)); if (p.isFlying()) o.addProperty("flying", true);
     if (p.getRemainingAir() < p.getMaximumAir()) o.addProperty("air", Math.max(0, p.getRemainingAir() / 20));
+    String land = board.here(p); if (land != null) o.addProperty("land", land);
     o.addProperty("biome", l.getBlock().getBiome().getKey().getKey());
     o.addProperty("world", w.getEnvironment().name().toLowerCase(Locale.ROOT));
     long t = w.getTime(); o.addProperty("clock", String.format("%02d:%02d", (t / 1000 + 6) % 24, t % 1000 * 60 / 1000));
@@ -397,20 +406,29 @@ public final class Hands extends JavaPlugin implements Listener {
     }
   }
   static void choose(Player p, Block b, String tool) { if (tool == null || tool.equals("any")) best(p, b); else hold(p, mat(tool)); }
-  private JsonObject dig(Player p, Block b, String tool) {
-    mayDig(b); boolean free = maker(p); if (!free) choose(p, b, tool);
+  private void ours(Player p, Block b) { String s = board.bars(p.getName(), nms(p).level(), b.getX(), b.getZ()); if (s != null) throw new No(s); }
+  private JsonObject dig(Player p, Block b, String tool, String tag) {
+    boolean free = maker(p); mayDig(b, free); ours(p, b); Runnable watch = free ? build.watch(p, b, tag) : null; if (!free) choose(p, b, tool);
     String was = id(b); boolean ok;
     PlayerInventory v = p.getInventory(); ItemStack aside = free ? v.getItemInMainHand().clone() : null; // a sword breaks nothing in creative mode
     if (free) v.setItemInMainHand(null);
     digging = p.getUniqueId(); got.clear();
     try { ok = p.breakBlock(b); } finally { digging = null; if (free) v.setItemInMainHand(aside); }
     if (!ok) throw new No(was + " did not break (protected?)");
+    if (watch != null) watch.run();
     JsonObject o = new JsonObject(), g = new JsonObject(); got.forEach(g::addProperty);
-    o.addProperty("dug", was); o.add("got", g); o.add("near", near(b)); return o;
+    o.addProperty("dug", was); o.add("got", g); o.add("near", near(b, free)); return o;
   }
 
-  private JsonObject place(Player p, Block b, String spec) throws Exception {
+  private JsonObject place(Player p, Block b, String spec, String tag) throws Exception {
     if (spec == null) throw new No("place what?");
+    ours(p, b); if (!maker(p)) return put(p, b, spec);
+    Runnable watch = build.watch(p, b, tag); JsonObject o;
+    if (!nms(p).level().getBlockState(new BlockPos(b.getX(), b.getY(), b.getZ())).canBeReplaced()) throw new No("already " + id(b) + " there");
+    try { o = put(p, b, spec); watch.run(); } catch (No e) { if (e.getMessage().startsWith("no such")) throw e; o = build.one(p, b, spec, tag); o.add("near", near(b, true)); } // as a hand would, or else just so
+    return o;
+  }
+  private JsonObject put(Player p, Block b, String spec) throws Exception {
     Material m = mat(spec); hold(p, m);
     ServerPlayer s = nms(p); var stack = s.getMainHandItem();
     if (!(stack.getItem() instanceof BlockItem bi)) throw new No(m.getKey().getKey() + " is not something you place; try use()");
@@ -442,7 +460,7 @@ public final class Hands extends JavaPlugin implements Listener {
             if (!match(r, want)) continue;
             s.gameMode.useItemOn(s, w, stack, InteractionHand.MAIN_HAND, hit);
             if (w.getBlockState(t).getBlock() != r.getBlock()) throw new No("could not place it there");
-            JsonObject o = new JsonObject(); o.addProperty("placed", seen(w, t)); o.add("near", near(b)); return o;
+            JsonObject o = new JsonObject(); o.addProperty("placed", seen(w, t)); o.add("near", near(b, maker(p))); return o;
           }
       }
     } finally { s.setYRot(yr); s.setXRot(xr); s.setShiftKeyDown(sneak); }
@@ -477,7 +495,7 @@ public final class Hands extends JavaPlugin implements Listener {
     }
     String is = seen(w, t);
     if (!r.consumesAction() && was.equals(is) && above.equals(seen(w, t.above()))) throw new No("nothing happened");
-    JsonObject o = new JsonObject(); o.addProperty("was", was); o.addProperty("now", is); o.add("near", near(b)); return o;
+    JsonObject o = new JsonObject(); o.addProperty("was", was); o.addProperty("now", is); o.add("near", near(b, maker(p))); return o;
   }
 
   private JsonObject craft(Player p, Material m, int want) {
@@ -769,23 +787,33 @@ public final class Hands extends JavaPlugin implements Listener {
       if (MODE != null) p.setGameMode(MODE); }
   }
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
-  private JsonObject film(Player p, String view) {
+  private JsonObject film(Player p, JsonObject q) {
+    String view = str(q, "view"); boolean set = q.has("from") && !q.get("from").isJsonNull();
     Player c = Bukkit.getPlayerExact(CAMERA);
     if (c == null || !camera(c)) throw new No("there is no camera in this world now");
     Location eye = p.getEyeLocation(); org.bukkit.util.Vector way = eye.getDirection(); boolean own = false;
+    if (set) { // from wherever is good to see it, for those who build
+      if (!maker(p)) throw new No("from works only in creative mode; view can be eyes, behind or front");
+      int[] a = Build.point(q, "from", 3), b = Build.point(q, "at", 3); eye = new Location(p.getWorld(), a[0] + .5, a[1] + .5, a[2] + .5);
+      if (eye.distance(p.getEyeLocation()) > 128) throw new No("from is more than 128 blocks away: fly nearer");
+      if (!p.getWorld().isChunkLoaded(a[0] >> 4, a[2] >> 4) || eye.getBlock().getType().isOccluding()) throw new No("from is inside something solid, or too far");
+      way = new org.bukkit.util.Vector(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (way.lengthSquared() == 0) throw new No("at must be another place than from"); eye.setDirection(way); view = "set";
+    }
     switch (view == null ? "eyes" : view) {
+      case "set" -> { }
       case "eyes" -> own = true;
       case "behind" -> way.multiply(-1);
       case "front" -> eye.setDirection(way.clone().multiply(-1));
-      default -> throw new No("a view is eyes, behind or front");
+      default -> throw new No("a view is eyes, behind or front; or give from and at");
     }
-    if (!own) { // as far back as the game's own outside view, but not through a wall
+    if (!own && !set) { // as far back as the game's own outside view, but not through a wall
       RayTraceResult hit = p.getWorld().rayTraceBlocks(eye, way, 4, FluidCollisionMode.NEVER, true);
       eye.add(way.multiply(hit == null ? 4 : Math.max(0, hit.getHitPosition().distance(eye.toVector()) - .3)));
     }
     if (own) c.hidePlayer(this, p); else c.showPlayer(this, p);
     for (Player o : Bukkit.getOnlinePlayers()) if (o != p && o != c) c.showPlayer(this, o);
     for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
+    if (q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean() && maker(p)) c.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION, 1200, 0, false, false));
     c.setGameMode(GameMode.SPECTATOR); c.setSpectatorTarget(null);
     eye.subtract(0, 1.62, 0); c.teleport(eye);
     JsonObject o = new JsonObject(); o.addProperty("x", eye.getX()); o.addProperty("y", eye.getY()); o.addProperty("z", eye.getZ()); o.addProperty("yaw", eye.getYaw()); o.addProperty("pitch", eye.getPitch());

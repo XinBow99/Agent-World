@@ -158,7 +158,7 @@ export class Body {
     const seen = new Map()
     const free = (x, y, z) => {
       const k = `${x},${y},${z}`; let v = seen.get(k)
-      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !!b && b.boundingBox === 'empty' && !/lava|fire|cobweb|portal/.test(b.name); if (v && /_fence|_wall$/.test(bot.blockAt(V.set(x, y - 1, z))?.name ?? '')) v = false; seen.set(k, v) }
+      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !!b && !b.shapes.length && !/lava|fire|cobweb|portal/.test(b.name); if (v && /_fence|_wall$/.test(bot.blockAt(V.set(x, y - 1, z))?.name ?? '')) v = false; seen.set(k, v) }
       return v
     }
     const fits = (x, y, z) => free(x, y, z) && free(x, y + 1, z)
@@ -187,18 +187,29 @@ export class Body {
       }
       const way = []; for (let c = best; c; c = c.from) way.unshift(c); return way
     }
-    const glide = goal => new Promise((ok, no) => {
+    const drift = goal => new Promise((ok, no) => {
       const end = e => { bot.removeListener('physicsTick', step); bot.removeListener('end', gone); e ? no(e) : ok() }, gone = () => end(new Error('not in the world'))
       const step = () => {
         if (cut) return end(cut)
         if (!this.air) return end(new Error('you no longer fly'))
-        if (this.pushed > 5) return end(new Error('something holds you back'))
+        if (this.pushed > 5) return end(new Error('held'))
         const d = goal.minus(this.air), far = d.norm()
         this.air = far <= 0.8 ? goal.clone() : this.air.plus(d.scaled(0.8 / far))
         if (far <= 0.8) end()
       }
       bot.on('physicsTick', step); bot.on('end', gone)
     })
+    let hops = 0
+    const glide = async goal => { // the game sometimes holds a flying body where the map says it is free: the world lifts it over
+      try { await drift(goal) } catch (e) {
+        if (e.message !== 'held') throw e
+        const d = goal.minus(this.air), far = d.norm(), t = far <= 6 ? goal : this.air.plus(d.scaled(6 / far)); this.pushed = 0
+        const by = this.#round()
+        if (++hops > 8) throw new Error('something holds you back' + (by ? ', beside ' + by : ''))
+        try { await hands(this.name, 'hop', { x: t.x, y: t.y, z: t.z }) } catch (h) { throw new Error(`something holds you back${by ? ', beside ' + by : ''}: ${h.message}`) }
+        await sleep(150); this.pushed = 0; if (cut) throw cut
+      }
+    }
     try {
       const began = Date.now()
       for (let idle = 0; !there(this.air);) {
@@ -238,6 +249,11 @@ export class Body {
     return this.at()
   }
   /** doors and gates next to the body, for when it is stuck */
+  #round() {
+    const p = this.bot.entity.position.floored(), out = new Set()
+    for (let y = -1; y <= 2; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) { const b = this.bot.blockAt(p.offset(x, y, z)); if (b && !/air$/.test(b.name)) out.add(b.name) }
+    return [...out].slice(0, 5).join(', ')
+  }
   #beside() {
     const p = this.bot.entity.position.floored(), out = []
     for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {

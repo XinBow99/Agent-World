@@ -26,7 +26,8 @@ const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
-  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount']
+  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost']
+const LOOKS = ['survey', 'blocks', 'board', 'post', 'unpost'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'land']
 
 function agent(name) {
@@ -58,7 +59,7 @@ function react(a, threat) {
     if (said) a.body.hear(`(your reflex ran for ${Math.round((run.ended - run.began) / 1000)} s. ${said.slice(0, 200)})`)
   })
 }
-const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say'] // what a program may do while the reflex has the body
+const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
 async function calmly(a, op, q, run) {
   for (;;) {
     if (run?.ended) throw new Error('over')
@@ -67,11 +68,18 @@ async function calmly(a, op, q, run) {
   }
 }
 
+/** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
+const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
-  if (HANDS.includes(op) || op === 'info' || op === 'scan') return hands(a.name, op, q)
+  if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
+    const r = await hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
+    if (run && r.changed) run.blocks += r.changed
+    if (run && r.failed) for (const why in r.failed) amiss(run, why, r.failed[why])
+    return r
+  }
   if (BODY.includes(op)) return a.body[op](q)
   if (op === 'photo') { // the last 20 are kept, by number
-    const jpeg = await photo(a.name, q.view), n = ++a.shots
+    const jpeg = await photo(a.name, q), n = ++a.shots
     a.photos.set(n, jpeg); a.photos.delete(n - 20); return n
   }
   if (op === 'say') {
@@ -97,12 +105,12 @@ function launch(a, code, args, cap) {
   if (code.length > 60000) throw new Error('too long: 60000 characters at most')
   const flag = new SharedArrayBuffer(4), lock = new Int32Array(flag), { port1, port2 } = new MessageChannel()
   const w = new Worker(new URL('./cell.mjs', import.meta.url), { workerData: { code, args, flag, port: port2 }, transferList: [port2], env: {}, resourceLimits: { maxOldGenerationSizeMb: 96 } })
-  const run = { began: Date.now(), ended: 0, log: [], acts: 0, read: a.body.told, value: undefined, error: undefined }
+  const run = { began: Date.now(), ended: 0, log: [], acts: 0, blocks: 0, failed: new Map(), read: a.body.told, value: undefined, error: undefined }
   run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); if (run === a.reflex || !alive(a.reflex)) a.body.bot?.pathfinder?.setGoal(null); if (run !== a.reflex) a.last = Date.now(); ok() } })
   run.cap = setTimeout(() => run.end({ error: `stopped after ${cap / 60e3} minutes` }), cap)
   port1.on('message', async ({ op, a: q }) => {
     let r
-    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q, run)) } } catch (e) { r = { error: e.message } }
+    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q, run)) } } catch (e) { r = { error: e.message }; if (!/^(interrupted|over$|nothing to dig|already )/.test(e.message)) amiss(run, e.message) }
     run.now = null
     if (run.ended) return
     port1.postMessage(r); Atomics.store(lock, 0, 1); Atomics.notify(lock, 0)
@@ -115,6 +123,8 @@ function launch(a, code, args, cap) {
 function report(run) {
   if (!run) return { running: false }
   const o = { running: !run.ended, seconds: Math.round(((run.ended || Date.now()) - run.began) / 1000), acts: run.acts, log: run.log.splice(0) }
+  if (run.blocks) o.blocks = run.blocks
+  if (run.failed.size) { const f = [...run.failed].sort((p, q) => q[1] - p[1]); o.failed = { times: f.reduce((s, [, n]) => s + n, 0), most: Object.fromEntries(f.slice(0, 4)) } }
   if (!run.ended && run.now && Date.now() - run.now.at > 5000) o.doing = `${run.now.op}, for ${Math.round((Date.now() - run.now.at) / 1000)} seconds now`
   if (run.ended) { if (run.error !== undefined) o.error = run.error; else if (run.value !== undefined) o.returned = run.value }
   return o
@@ -172,6 +182,7 @@ async function act(a, q) {
   }
   if (op === 'listen') { if (!a.body.news(a.read)) { await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
+  if (LOOKS.includes(op)) return one(a, op, q)
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
     if (q.title && code === undefined) throw new Error('no such program')

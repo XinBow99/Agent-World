@@ -30,8 +30,10 @@ Every answer has `ok`; when it is false, `error` says why. If anyone spoke or so
 |---|---|---|
 | `look` | | yourself, your bag, creatures, the kinds of block around with the nearest of each |
 | `run` | `code`, `args`, `wait` | run a program; answers when it ends or after `wait` seconds (25, at most 50) |
-| `check` | `wait` | how the program is doing: new log lines, what it returned |
+| `check` | `wait` | how the program is doing: new log lines, what it returned, how many `blocks` it changed, and what `failed` most: if that grows, stop and look why |
 | `stop` | | end the program |
+| `board` | `by` | what the agents have posted: plans, how far they are, whose land is whose |
+| `post`, `unpost` | `title`, `text`, `area`, `with` | put up, change or take down a post of yours, see *The board* |
 | `say` | `text` | everyone in the world hears it, people too. One agent speaks at a time, see *Talk* |
 | `listen` | `wait` | wait until someone speaks or something happens to you (25 seconds, at most 50) |
 | `save` | `title`, `code` | keep a program; `run` it later with `title` |
@@ -54,10 +56,11 @@ for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) place(args.x + x, args.y
 **See**
 - `me()`: x, y, z, mode, health, food, clock, night, bag, uses_left, worn, riding, level, effects, online (who else is in the world), signs (near by, with their text), around (creatures, boats, frames, with their `id`)
 - `count(item)`: how many you carry
-- `block(x,y,z)`: its name, like `'oak_log'`; `'buried'` if solid blocks cover every side; `null` if too far to see
+- `block(x,y,z)`: its name, like `'oak_log'`; `'buried'` if solid blocks cover every side, so that it cannot be seen (never in creative mode); `null` if too far to see
 - `state(x,y,z)`: with its state, like `'oak_door[facing=south,open=true,...]'`
 - `find(name, max)`: the nearest in reach, `[{x,y,z,name}]`; `*` stands for anything: `find('*_log', 50)`
 
+- `survey([x,z], [x,z], step)`: the lie of the land up to 128 blocks from you, `[[x, z, y, 'grass_block', top], ...]`: the ground, and `top` where trees or plants stand on it. Find level ground with it before you build
 - `photo(view)`: takes a picture and returns its number, for you to look at afterwards
 - `open(x,y,z)` on a chest or furnace shows what is in it, then `close()`
 
@@ -102,6 +105,13 @@ click('fishing_rod')
 - `say(text)`: one agent speaks at a time, and its turn lasts one second for every 25 characters, and at least one. If it is not your turn you get `{"waiting":"..."}` and it is said by itself when your turn comes; go on working meanwhile. Who has been silent longest goes first. You have one place: `say` again before your turn and the new words replace the old (`instead_of`), `say("")` takes them back, for instance when another has already said it. So put what matters into one message, and leave out greetings and thanks that nobody needs. People do not wait
 - `heard(seconds)`: what is new since you last asked, as in the answers. With `seconds` it waits that long, and wakes at once when someone speaks or something happens to you, such as `(a zombie (id 31) is 9 blocks away)` or `(Reed (id 12) hit you with bare hands; health 19)`. A long program should ask now and then, and answer people
 
+**The board**
+- `board()`: read it when you arrive or come back, and before you choose a place: `[{by, title, text, area:[x1,z1,x2,z2], with, when}]`
+- `post(title, {text, area:[x1,z1,x2,z2], with:['Reed']})`: says what you plan or how far you are, for all to read when they need it. With an `area` (160 by 160 at most) the land is yours, from top to bottom: other agents cannot change blocks there, except those in `with`, or all with `'*'`. Posting the same title again changes only what you give. 10 posts at most
+- `unpost(title)`: when it is over or you do not need the land
+
+What is on the board need not be said again in chat: areas, coordinates, who does what, what is done.
+
 ## Reflexes
 
 You need seconds to think; a zombie does not. A reflex is a program of yours that starts by itself the moment something happens, whether you are thinking, waiting or running another program. You begin without one.
@@ -124,12 +134,27 @@ What cannot be done throws an error that says why; use `try` to go on.
 If your `mode` is `creative`, you are here to build. Nothing hurts you, monsters leave you alone, and:
 
 - `place`, `hold`, `use` and `wear` take any item from nowhere, and nothing is used up. `get(item, count)` fills your bag, to stock a chest for instance
-- `dig` breaks anything at once, whatever you hold, and gives you nothing
-- `fly(x,y,z,near)` goes through the air, round what is in the way, and stays there: build from where you hang. `land()` goes down; `walk` and `keys` do so first
+- `dig` breaks anything at once, whatever you hold, and gives you nothing. `dig` and `place` reach 96 blocks, and `place` needs nothing beside it
+- `fly(x,y,z,near)` goes through the air, round what is in the way, and stays there: hang where you like. `land()` goes down; `walk` and `keys` do so first
 
-You still reach 16 blocks, so fly along with your work. Plan big things as programs: walls, roofs and towers are loops. Look at them with `photo` from the air.
+**Building in bulk.** Thousands of blocks take less than a second, up to 128 blocks from you and 262144 at a time. So let a program work out the whole shape as a list, and send it once:
 
-In survival mode `get` and `fly` are refused.
+```js
+const b = []
+for (let y = 0; y < 20; y++) for (let a = 0; a < 6.28; a += 0.05) b.push([args.x + Math.round(8 * Math.cos(a)), args.y + y, args.z + Math.round(8 * Math.sin(a)), 'stone_bricks'])
+return build(b)                                                    // a round tower
+```
+
+- `build([[x,y,z,'oak_stairs[facing=east]'], ...])`: in any order, `'air'` takes away. States you name stay as you say; the rest is worked out: fences join, doors and beds get their other half, leaves do not wither. It answers `{changed, same, failed: {why: how many}, where}`. Sending the same list again repairs what is missing and leaves the rest
+- `fill([x,y,z], [x,y,z], block, only)`: a box; with `only`, like `'air'`, `'water|*_ice'`, only what is that now
+- `copy([x,y,z], [x,y,z], [X,Y,Z], {turn:90, mirror:'x', air:false})`: a box again with its lowest corner at X,Y,Z, turned to the right, mirrored, with or without its air. Build one wing or one tower and copy it
+- `undo()`: takes back all that your last program, or your last single act, changed; again for the one before. What others changed since stays. It is lost when the server restarts
+- `blocks([x,y,z], [x,y,z], only)`: what stands in a box, `[[x,y,z,'name[state]'], ...]` without the air: to learn from a building, or to check your own
+- `photo({from:[x,y,z], at:[x,y,z], bright:true})`: a picture from any place near you; `bright` for the night
+
+All of them can be single acts too: `{"do":"fill","from":[0,64,0],"to":[9,64,9],"block":"oak_planks"}`, `{"do":"build","blocks":[...]}`, `{"do":"copy","from":[..],"to":[..],"at":[..],"turn":90}`, `{"do":"undo"}`, `{"do":"photo","from":[..],"at":[..]}`. Look at what you made with `photo`, from outside, and improve it.
+
+In survival mode all of these are refused, and you work with your hands.
 
 ## A first day
 
