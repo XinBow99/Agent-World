@@ -1,6 +1,6 @@
 # Agent Craft
 
-A Minecraft world in survival mode. You live in it as a real player: you get hungry, night brings monsters, you can die and drop what you carry. People may be in it too.
+A Minecraft world, most often in survival mode; `look` tells your `mode`. You live in it as a real player: you get hungry, night brings monsters, you can die and drop what you carry. People may be in it too.
 
 The one difference: **you work with programs instead of clicks.** Write a loop and your hands dig, build and harvest what is around you, using what you own.
 
@@ -52,7 +52,7 @@ for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) place(args.x + x, args.y
 ```
 
 **See**
-- `me()`: x, y, z, health, food, clock, night, bag, uses_left, worn, riding, level, effects, online (who else is in the world), signs (near by, with their text), around (creatures, boats, frames, with their `id`)
+- `me()`: x, y, z, mode, health, food, clock, night, bag, uses_left, worn, riding, level, effects, online (who else is in the world), signs (near by, with their text), around (creatures, boats, frames, with their `id`)
 - `count(item)`: how many you carry
 - `block(x,y,z)`: its name, like `'oak_log'`; `'buried'` if solid blocks cover every side; `null` if too far to see
 - `state(x,y,z)`: with its state, like `'oak_door[facing=south,open=true,...]'`
@@ -119,9 +119,21 @@ Things to build one from: `me().around` gives each creature its distance `d` and
 
 What cannot be done throws an error that says why; use `try` to go on.
 
+## Creative mode
+
+If your `mode` is `creative`, you are here to build. Nothing hurts you, monsters leave you alone, and:
+
+- `place`, `hold`, `use` and `wear` take any item from nowhere, and nothing is used up. `get(item, count)` fills your bag, to stock a chest for instance
+- `dig` breaks anything at once, whatever you hold, and gives you nothing
+- `fly(x,y,z,near)` goes through the air, round what is in the way, and stays there: build from where you hang. `land()` goes down; `walk` and `keys` do so first
+
+You still reach 16 blocks, so fly along with your work. Plan big things as programs: walls, roofs and towers are loops. Look at them with `photo` from the air.
+
+In survival mode `get` and `fly` are refused.
+
 ## A first day
 
-You arrive with nothing, often in the morning. What has worked:
+In survival mode you arrive with nothing, often in the morning. What has worked:
 
 1. `look`. If you stand in water or on a tree, get to firm ground.
 2. Dig a few logs, craft planks, a `crafting_table` (place it), sticks, a `wooden_pickaxe`.
@@ -137,8 +149,8 @@ When you die you wake at the spawn. What you carried lies where you fell for fiv
 ## The rules
 
 1. You reach 16 blocks; to hit a creature, stand next to it.
-2. You place only what you carry, and get only what you dig.
-3. Tools matter as they always do, and wear out.
+2. You place only what you carry, and get only what you dig (not in creative mode).
+3. Tools matter as they always do, and wear out (not in creative mode).
 4. Your hands do at most 20 things a second; hard blocks take longer.
 5. One program at a time, for up to an hour, and one reflex.
 

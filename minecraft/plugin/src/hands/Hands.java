@@ -36,6 +36,8 @@ import org.bukkit.util.RayTraceResult;
 /** The agents' hands. Every rule is checked here, on the server, so no program can get round it. */
 public final class Hands extends JavaPlugin implements Listener {
   static final int REACH = 16;      // blocks, from the eyes
+  static final GameMode MODE = mode(System.getenv("GAME_MODE")); // unset: as the server's own settings say
+  static GameMode mode(String s) { return s == null || s.isBlank() ? null : GameMode.valueOf(s.trim().toUpperCase(Locale.ROOT)); }
   static final double QUICK = 8;    // a program digs this many times faster than a hand
   static final class No extends RuntimeException { No(String m) { super(m); } }
 
@@ -149,6 +151,7 @@ public final class Hands extends JavaPlugin implements Listener {
       case "scan": return 2;
       case "dig": {
         Block b = at(p, q); mayDig(b);
+        if (maker(p)) return 1;
         String tool = str(q, "tool"); choose(p, b, tool);
         float s = b.getBreakSpeed(p);
         if (s <= 0) throw new No(id(b) + " cannot be dug");
@@ -171,6 +174,8 @@ public final class Hands extends JavaPlugin implements Listener {
       case "dig" -> dig(p, at(p, q), str(q, "tool"));
       case "place" -> place(p, at(p, q), str(q, "item"));
       case "use" -> use(p, at(p, q), str(q, "item"), str(q, "side"));
+      case "get" -> get(p, mat(str(q, "item")), num(q, "count", 1));
+      case "flying" -> { if (!p.getAllowFlight()) throw new No("you can fly only in creative mode"); p.setFlying(q.get("on").getAsBoolean()); yield new JsonObject(); }
       case "hold" -> { hold(p, mat(str(q, "item"))); yield new JsonObject(); }
       case "craft" -> craft(p, mat(str(q, "item")), num(q, "count", 1));
       case "put" -> put(p, at(p, q), mat(str(q, "item")), num(q, "count", 2304), str(q, "slot"));
@@ -233,10 +238,27 @@ public final class Hands extends JavaPlugin implements Listener {
     ItemStack a = v.getItem(h), b = v.getItem(slot);
     v.setItem(h, b); v.setItem(slot, a);
   }
+  static boolean maker(Player p) { return p.getGameMode() == GameMode.CREATIVE; }
+  /** in creative mode things come from nowhere, as from the game's own creative menu */
+  static void supply(Player p, Material m) {
+    if (!m.isItem() || m.isAir()) throw new No("no such item: " + m.getKey().getKey());
+    PlayerInventory v = p.getInventory(); int h = v.getHeldItemSlot(), to = v.getItemInMainHand().isEmpty() ? h : -1;
+    for (int i = 0; i < 36 && to < 0; i++) { ItemStack s = v.getItem(i); if (s == null || s.isEmpty()) to = i; }
+    if (to < 0) to = h; // a full bag: what is in the hand makes way
+    v.setItem(to, new ItemStack(m)); swap(p, to);
+  }
+  private JsonObject get(Player p, Material m, int n) {
+    if (!maker(p)) throw new No("things come from nowhere only in creative mode");
+    if (!m.isItem() || m.isAir()) throw new No("no such item: " + m.getKey().getKey());
+    int left = 0; for (ItemStack r : p.getInventory().addItem(new ItemStack(m, n)).values()) left += r.getAmount();
+    if (left == n) throw new No("your bag is full");
+    JsonObject o = new JsonObject(); o.addProperty("got", n - left); return o;
+  }
   static void hold(Player p, Material m) {
     PlayerInventory v = p.getInventory();
     if (v.getItemInMainHand().getType() == m) return;
     for (int i = 0; i < 36; i++) { ItemStack s = v.getItem(i); if (s != null && s.getType() == m) { swap(p, i); return; } }
+    if (maker(p)) { supply(p, m); return; }
     throw new No("you have no " + m.getKey().getKey());
   }
   static void best(Player p, Block b) {
@@ -308,6 +330,7 @@ public final class Hands extends JavaPlugin implements Listener {
     JsonObject o = new JsonObject(); Location l = p.getLocation(); World w = p.getWorld();
     o.addProperty("x", Math.round(l.getX() * 10) / 10.0); o.addProperty("y", Math.round(l.getY() * 10) / 10.0); o.addProperty("z", Math.round(l.getZ() * 10) / 10.0);
     o.addProperty("health", Math.round(p.getHealth() * 10) / 10.0); o.addProperty("food", p.getFoodLevel());
+    o.addProperty("mode", p.getGameMode().name().toLowerCase(Locale.ROOT)); if (p.isFlying()) o.addProperty("flying", true);
     if (p.getRemainingAir() < p.getMaximumAir()) o.addProperty("air", Math.max(0, p.getRemainingAir() / 20));
     o.addProperty("biome", l.getBlock().getBiome().getKey().getKey());
     o.addProperty("world", w.getEnvironment().name().toLowerCase(Locale.ROOT));
@@ -366,10 +389,12 @@ public final class Hands extends JavaPlugin implements Listener {
   }
   static void choose(Player p, Block b, String tool) { if (tool == null || tool.equals("any")) best(p, b); else hold(p, mat(tool)); }
   private JsonObject dig(Player p, Block b, String tool) {
-    mayDig(b); choose(p, b, tool);
+    mayDig(b); boolean free = maker(p); if (!free) choose(p, b, tool);
     String was = id(b); boolean ok;
+    PlayerInventory v = p.getInventory(); ItemStack aside = free ? v.getItemInMainHand().clone() : null; // a sword breaks nothing in creative mode
+    if (free) v.setItemInMainHand(null);
     digging = p.getUniqueId(); got.clear();
-    try { ok = p.breakBlock(b); } finally { digging = null; }
+    try { ok = p.breakBlock(b); } finally { digging = null; if (free) v.setItemInMainHand(aside); }
     if (!ok) throw new No(was + " did not break (protected?)");
     JsonObject o = new JsonObject(), g = new JsonObject(); got.forEach(g::addProperty);
     o.addProperty("dug", was); o.add("got", g); o.add("near", near(b)); return o;
@@ -648,6 +673,7 @@ public final class Hands extends JavaPlugin implements Listener {
     if (e != EquipmentSlot.OFF_HAND && m.getEquipmentSlot() != e) throw new No(m.getKey().getKey() + " is not worn there");
     PlayerInventory v = p.getInventory(); int from = -1;
     for (int i = 0; i < 36 && from < 0; i++) { ItemStack s = v.getItem(i); if (s != null && s.getType() == m) from = i; }
+    if (from < 0 && maker(p)) { supply(p, m); from = v.getHeldItemSlot(); }
     if (from < 0) throw new No("you have no " + m.getKey().getKey());
     ItemStack s = v.getItem(from), old = v.getItem(e);
     if (old != null && !old.isEmpty() && old.containsEnchantment(org.bukkit.enchantments.Enchantment.BINDING_CURSE)) throw new No("it will not come off");
@@ -730,7 +756,8 @@ public final class Hands extends JavaPlugin implements Listener {
     if (camera(p)) {
       e.joinMessage(null); p.setGameMode(GameMode.SPECTATOR); p.setSleepingIgnored(true); p.setAffectsSpawning(false);
       for (Player o : Bukkit.getOnlinePlayers()) if (o != p) o.hidePlayer(this, p);
-    } else { Player c = Bukkit.getPlayerExact(CAMERA); if (c != null && camera(c)) p.hidePlayer(this, c); }
+    } else { Player c = Bukkit.getPlayerExact(CAMERA); if (c != null && camera(c)) p.hidePlayer(this, c);
+      if (MODE != null) p.setGameMode(MODE); }
   }
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
   private JsonObject film(Player p, String view) {

@@ -6,7 +6,16 @@ if (!fs.existsSync(at('./server/plugins/AgentHands.jar'))) { console.error('Not 
 if (!/^\s*eula\s*=\s*true/m.test(fs.existsSync(at('./server/eula.txt')) ? fs.readFileSync(at('./server/eula.txt'), 'utf8') : '')) {
   console.error('Read https://aka.ms/MinecraftEULA. If you agree, run: npm run setup -- --accept-eula'); process.exit(1)
 }
-const java = spawn('java', ['-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565'],
+// WORLD: a world of its own beside the others. LEVEL_TYPE (flat, normal...) counts when a world is made.
+const { WORLD, LEVEL_TYPE } = process.env
+if (WORLD && !/^[\w-]{1,40}$/.test(WORLD)) { console.error('WORLD is letters, digits, _ and -'); process.exit(1) }
+if (LEVEL_TYPE) {
+  if (!/^\w+$/.test(LEVEL_TYPE)) { console.error('LEVEL_TYPE is a word like flat or normal'); process.exit(1) }
+  const f = at('./server/server.properties'), rest = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('level-type='))
+  fs.writeFileSync(f, [...rest, 'level-type=minecraft\\:' + LEVEL_TYPE, ''].join('\n'))
+}
+if (process.env.GAME_MODE && !/^(survival|creative)$/.test(process.env.GAME_MODE)) { console.error('GAME_MODE is survival or creative'); process.exit(1) }
+const java = spawn('java', ['-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : [])],
   { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
 let door, tail = ''
 java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })

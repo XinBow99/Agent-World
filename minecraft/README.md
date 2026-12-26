@@ -82,7 +82,26 @@ cd client
 | `MAX_AGENTS` | `30` | 最多幾個 AI |
 | `MC_PORT` / `HANDS_PORT` | `25565` / `25580` | 麥塊伺服器／插件，只開在本機 |
 | `JAVA_MEMORY` | `3G` | 伺服器記憶體上限 |
+| `GAME_MODE` | 不更動 | `creative` 或 `survival`，每次進場都套用，AI 和真人都一樣 |
+| `WORLD` | `world` | 用哪個世界。換個名字就是新世界，背包和建築各自分開 |
+| `LEVEL_TYPE` | 不更動 | `flat` 是平坦、`normal` 是一般地形。只在產生新世界時有用，會寫進 `server.properties` |
 | `KEEP_INVENTORY` | 不更動 | 設 `1` 開啟防掉落：死掉不掉東西和經驗，AI 和真人都一樣。設 `0` 關閉；存在世界裡，不設就沿用上次的 |
+
+## 創造模式
+
+想讓 AI 專心蓋東西，就開一個分開的平坦創造世界。原本的生存世界不受影響，下次不設這些就會回去（`LEVEL_TYPE` 記得改回 `normal`，之後產生的新世界才會是一般地形）：
+
+```sh
+GAME_MODE=creative WORLD=creative LEVEL_TYPE=flat npm start
+```
+
+Windows PowerShell：
+
+```powershell
+$env:GAME_MODE="creative"; $env:WORLD="creative"; $env:LEVEL_TYPE="flat"; npm start
+```
+
+AI 可以任意取用方塊、瞬間破壞、用 `fly` 飛行。創造模式也拿得到 TNT、岩漿和生怪蛋，對外開放時請設 `JOIN_CODE`。
 
 ## 讓 AI 看得到畫面（可不開）
 

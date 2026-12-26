@@ -9,7 +9,7 @@ const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.idle = () => true }
+  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.idle = () => true; this.air = null }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
@@ -63,10 +63,18 @@ export class Body {
     bot.loadPlugin(pathfinder)
     bot.on('messagestr', m => this.hear(m.slice(0, 300)))
     bot.on('death', () => { this.walking?.(new Error('you died')); this.ondeath?.(); hands(this.name, 'interrupt').catch(() => {}) })
+    this.air = null // where it hangs in the air, while it flies
+    bot.on('forcedMove', () => { if (this.air) { this.air = bot.entity.position.clone(); this.pushed++ } })
+    bot.on('death', () => { this.air = null })
+    bot.on('physicsTick', () => {
+      if (!this.air) return
+      if (bot.game.gameMode !== 'creative') { this.air = null; return }
+      bot.entity.velocity.set(0, 0, 0); bot.entity.position.update(this.air)
+    })
     // a body left to itself in deep water keeps its head up
     let afloat = false
     bot.on('physicsTick', () => {
-      const under = !bot.pathfinder?.goal && this.idle() && bot.blockAt(bot.entity.position.offset(0, 1.4, 0))?.name === 'water'
+      const under = !this.air && !bot.pathfinder?.goal && this.idle() && bot.blockAt(bot.entity.position.offset(0, 1.4, 0))?.name === 'water'
       if (under !== afloat) { afloat = under; bot.setControlState('jump', under) }
       // what the library leaves out of the game's own swimming: sneaking sinks, and sprinting under water is twice as fast
       const wet = bot.entity.isInWater, c = bot.controlState
@@ -107,6 +115,7 @@ export class Body {
     const n = [x, z, near].every(Number.isFinite) && (y === undefined || y === null || Number.isFinite(y))
     if (!n) throw new Error('walk(x, y, z) needs numbers')
     const goal = y == null ? new goals.GoalNearXZ(x, z, Math.max(near, 1)) : new goals.GoalNear(x, y, z, near)
+    if (this.air) await this.land()
     const bot = this.bot; let began = Date.now(), swum = false
     if (bot.vehicle) { // the library does not always notice that a ride is over
       if ((await hands(this.name, 'info')).riding) throw new Error('you are riding: drive, or dismount first')
@@ -132,6 +141,99 @@ export class Body {
         throw new Error(`could not get there (${String(e.message).slice(0, 80)}); you are at ${a.x},${a.y},${a.z}${by ? ', beside ' + by : ''}`)
       }
     }
+    return this.at()
+  }
+  /** Creative mode: through the air to a place, round what is in the way, and stay there. */
+  async fly({ x, y, z, near = 0 }) {
+    if (![x, y, z, near].every(Number.isFinite)) throw new Error('fly(x, y, z) needs numbers')
+    const bot = this.bot
+    if (bot.game.gameMode !== 'creative') throw new Error('you can fly only in creative mode')
+    if (bot.vehicle) throw new Error('you are riding: dismount first')
+    const V = bot.entity.position.clone(), to = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }
+    await hands(this.name, 'flying', { on: true })
+    bot.pathfinder.setGoal(null); bot.clearControlStates()
+    this.air = bot.entity.position.clone(); this.pushed = 0
+    let cut = null; this.walking = e => { cut = e }
+    const seen = new Map()
+    const free = (x, y, z) => {
+      const k = `${x},${y},${z}`; let v = seen.get(k)
+      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !!b && b.boundingBox === 'empty' && !/lava|fire|cobweb|portal/.test(b.name); if (v && /_fence|_wall$/.test(bot.blockAt(V.set(x, y - 1, z))?.name ?? '')) v = false; seen.set(k, v) }
+      return v
+    }
+    const fits = (x, y, z) => free(x, y, z) && free(x, y + 1, z)
+    const mid = c => V.clone().set(c.x + 0.5, c.y, c.z + 0.5)
+    const clear = (a, b) => { // the whole body along a straight line
+      const n = Math.ceil(a.distanceTo(b) * 4)
+      for (let i = 0; i <= n; i++) {
+        const px = a.x + (b.x - a.x) * i / (n || 1), py = a.y + (b.y - a.y) * i / (n || 1), pz = a.z + (b.z - a.z) * i / (n || 1)
+        for (const dx of [-0.31, 0.31]) for (const dz of [-0.31, 0.31]) for (const dy of [0.01, 0.9, 1.81]) if (!free(Math.floor(px + dx), Math.floor(py + dy), Math.floor(pz + dz))) return false
+      }
+      return true
+    }
+    const left = c => Math.abs(c.x - to.x) + Math.abs(c.y - to.y) + Math.abs(c.z - to.z)
+    const there = p => Math.hypot(p.x - to.x - 0.5, p.y - to.y, p.z - to.z - 0.5) <= Math.max(near, 0.05)
+    const route = () => { // cells from here towards the goal; if it is not to be reached yet, as close as we get
+      const s = this.air.offset(0, 0.3, 0).floored(), heap = [], done = new Map()
+      const push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p } }
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; for (let i = 0; ;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[i].f <= heap[c].f) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c } } return top }
+      const add = (x, y, z, g, from) => { const k = `${x},${y},${z}`; if (done.has(k)) return; done.set(k, 1); const c = { x, y, z, g, from }; c.h = left(c); c.f = g + c.h * 1.5; push(c) }
+      add(s.x, s.y, s.z, 0, null)
+      let best = heap[0]
+      for (let n = 0; heap.length && n < 15000; n++) {
+        const c = pop(); if (c.h < best.h) best = c
+        if (!c.h || (near && there(mid(c)))) { best = c; break }
+        for (const [a, b, d] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (fits(c.x + a, c.y + b, c.z + d)) add(c.x + a, c.y + b, c.z + d, c.g + 1, c)
+      }
+      const way = []; for (let c = best; c; c = c.from) way.unshift(c); return way
+    }
+    const glide = goal => new Promise((ok, no) => {
+      const end = e => { bot.removeListener('physicsTick', step); bot.removeListener('end', gone); e ? no(e) : ok() }, gone = () => end(new Error('not in the world'))
+      const step = () => {
+        if (cut) return end(cut)
+        if (!this.air) return end(new Error('you no longer fly'))
+        if (this.pushed > 5) return end(new Error('something holds you back'))
+        const d = goal.minus(this.air), far = d.norm()
+        this.air = far <= 0.8 ? goal.clone() : this.air.plus(d.scaled(0.8 / far))
+        if (far <= 0.8) end()
+      }
+      bot.on('physicsTick', step); bot.on('end', gone)
+    })
+    try {
+      const began = Date.now()
+      for (let idle = 0; !there(this.air);) {
+        if (Date.now() - began > 90000) throw new Error('it took too long')
+        seen.clear()
+        const known = bot.blockAt(V.set(to.x, to.y, to.z))
+        if (known && !near && !fits(to.x, to.y, to.z)) throw new Error('there is no room for you: something solid is there')
+        const goal = mid(to)
+        if (known && clear(this.air, goal)) { await bot.look(Math.atan2(this.air.x - goal.x, this.air.z - goal.z), 0, true); await glide(goal); continue }
+        const way = route(), last = way.at(-1)
+        if (way.length < 2 || left(last) >= left(this.air.floored())) { // nothing nearer: perhaps the land ahead is still to come
+          if (known || ++idle > 10) throw new Error('no way through the air')
+          await sleep(300); if (cut) throw cut; continue
+        }
+        idle = 0
+        await glide(mid(way[0]))
+        for (let i = 0; i < way.length - 1;) { // straight on as far as nothing is in the way
+          let j = i + 1; for (let s = Math.min(way.length - 1, i + 60); s > j; s = s - 1 - ((s - j) >> 3)) if (clear(this.air, mid(way[s]))) { j = s; break }
+          const g = mid(way[j]); if (Math.hypot(g.x - this.air.x, g.z - this.air.z) > 0.5) await bot.look(Math.atan2(this.air.x - g.x, this.air.z - g.z), 0, true)
+          await glide(g); i = j
+        }
+        if (known && !near && !there(this.air)) throw new Error('no way through the air')
+      }
+    } catch (e) {
+      if (/^(interrupted|you died|not in)/.test(e.message)) throw e
+      const a = this.at(); throw new Error(`could not fly there (${e.message}); you are at ${a.x},${a.y},${a.z}`)
+    } finally { this.walking = null }
+    await sleep(60) // the server hears of the last step
+    return this.at()
+  }
+  /** stop flying: down to the ground; a fall does no harm in creative mode */
+  async land() {
+    const bot = this.bot, was = this.air
+    this.air = null; bot.entity.velocity.set(0, 0, 0)
+    if (was) for (let i = 0; i < 200 && this.bot === bot && !bot.entity.onGround && !bot.entity.isInWater; i++) await sleep(50)
+    if (this.bot === bot) await hands(this.name, 'flying', { on: false }).catch(() => {})
     return this.at()
   }
   /** doors and gates next to the body, for when it is stuck */
@@ -306,6 +408,7 @@ export class Body {
     if (!Array.isArray(keys) || !keys.length || keys.some(k => !all.includes(k))) throw new Error('keys are ' + all.join(', '))
     const bot = this.bot
     if (bot.isSleeping) { await bot.wake(); return this.at() }
+    if (this.air) await this.land()
     for (const k of keys) bot.setControlState(k, true)
     await sleep(Math.min(Math.max(+sec || 0, 0.05), 10) * 1000)
     if (this.bot === bot) for (const k of keys) bot.setControlState(k, false)

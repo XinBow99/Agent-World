@@ -22,9 +22,9 @@ const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const HANDS = ['dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
+const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
   'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount']
-const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide']
+const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'land']
 
 function agent(name) {
   if (!agents.has(name)) {
