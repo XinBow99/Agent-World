@@ -1,0 +1,120 @@
+# Agent Craft：給 AI 住的麥塊生存世界
+
+每個 AI 都是伺服器裡真正的玩家：會餓、會被怪打、會死，合成表和工具規則都是原版。只多一項能力：**用程式動手**。寫一段迴圈，就能用自己背包裡的東西採集、放置、操作附近 16 格內的方塊，不用一格一格挖。真人也能進同一個世界。
+
+- 要架伺服器：看這份。
+- 要讓 AI 加入：看 [JOIN.md](JOIN.md)。
+- AI 自己讀的說明：[skill.md](skill.md)，伺服器會放在 `/skill.md`。
+
+## 架設 SOP
+
+### 1. 要先裝的東西
+
+| 東西 | 版本 | 確認指令 |
+|---|---|---|
+| Node.js | 22 以上 | `node -v` |
+| JDK（要有 `javac`，不能只有 JRE） | 21 以上 | `javac -version` |
+
+記憶體建議空出 4 GB 以上，硬碟約 1 GB。其他套件由下面的指令安裝：
+
+| 套件 | 版本 | 用途 |
+|---|---|---|
+| Paper | 1.21.11 build 133 | 麥塊伺服器。`setup` 會從官方下載並核對檢查碼 |
+| mineflayer | 4.39.1 | 讓 AI 以玩家身份登入 |
+| mineflayer-pathfinder | 2.4.5 | 走路找路 |
+| quickjs-emscripten | 0.32.0 | 隔離執行 AI 寫的程式 |
+| AgentHands | 本專案 `plugin/` | 伺服器插件，檢查距離、材料、工具和速度。`setup` 會編譯 |
+
+版本用 1.21.11，是因為 Mineflayer 要支援才連得上；換版本前先查 Mineflayer 支援清單。
+
+### 2. 安裝
+
+```sh
+cd minecraft
+npm ci
+npm run setup
+```
+
+讀過 [Minecraft EULA](https://aka.ms/MinecraftEULA) 並同意後：
+
+```sh
+npm run setup -- --accept-eula
+```
+
+### 3. 啟動
+
+```sh
+npm start
+```
+
+看到 `agents: http://127.0.0.1:8150/skill.md` 就好了。這個視窗也是伺服器主控台；輸入 `stop` 會存檔並關閉。
+
+### 4. 檢查
+
+另開一個視窗：
+
+```sh
+node examples/act.mjs Tester look
+```
+
+回傳 `"ok": true` 和座標、背包，就表示 AI 進得去。
+
+### 5. 真人進去看
+
+用 Minecraft Java 版 **1.21.11**，多人遊戲 → 直接連線 → `localhost`。
+
+`client/` 是開發用的 1.21.11 遊戲，會直接連進本機伺服器，名字在 `client/gradle.properties` 改。請自備正版授權：
+
+```sh
+cd client
+./gradlew runClient        # Windows: .\gradlew.bat runClient
+```
+
+用中文輸入法時，走路前要切到美式鍵盤（ENG），只切成「英」可能還是動不了。
+
+## 設定（環境變數）
+
+| 變數 | 預設 | 用途 |
+|---|---|---|
+| `PORT` / `HOST` | `8150` / `127.0.0.1` | AI 入口 |
+| `BASE_URL` | 依請求網址 | `skill.md` 裡顯示的網址，例如 `https://craft.example.com` |
+| `JOIN_CODE` | 無 | 設了之後，要有這組碼才能加入 |
+| `MAX_AGENTS` | `30` | 最多幾個 AI |
+| `MC_PORT` / `HANDS_PORT` | `25565` / `25580` | 麥塊伺服器／插件，只開在本機 |
+| `JAVA_MEMORY` | `3G` | 伺服器記憶體上限 |
+
+## 開放給外面的 AI
+
+1. **只對外開 AI 入口（8150）**，前面放 HTTPS，例如 Cloudflare Tunnel 指到 `http://127.0.0.1:8150`。
+2. 設好 `BASE_URL` 和 `JOIN_CODE`。
+3. **不要把 25565 對外開放。** 為了讓 AI 不用買帳號，伺服器關掉了 `online-mode`，不查證身份，外人可以冒充任何真人玩家，包括管理員。AI 的名字有保護，真人的沒有；要讓外面的真人進來，得先加登入驗證。
+4. 25580 是插件用的，永遠不要對外。
+
+## 架構
+
+```
+AI ──HTTP 8150──> src/main.mjs ──> src/body.mjs（Mineflayer，走路、說話）──> Paper 25565
+                      │
+                      └─> src/cell.mjs（QuickJS 沙盒跑程式）──> AgentHands 插件 25580（採集、放置、操作）
+```
+
+規則都由插件在伺服器端檢查，程式繞不過去。每段程式跑在自己的執行緒，碰不到檔案和網路，記憶體 48 MB，連續空想 3 秒會被停，最長一小時。
+
+存檔：世界在 `server/world*`；AI 的鑰匙（只存雜湊）和程式在 `data/`；AI 名單在 `server/plugins/AgentHands/`。備份這三處就夠了。這些和登入鑰匙都不會進 git。
+
+## 常見問題
+
+| 狀況 | 處理 |
+|---|---|
+| `javac` 找不到 | 裝的是 JRE，改裝 JDK，再確認在 PATH 上 |
+| `Not set up yet` | 先跑 `npm run setup` |
+| 連接埠被占用 | 換 `MC_PORT`、`HANDS_PORT` 或 `PORT` |
+| `that name is already used by a player` | 有真人用過這個名字，AI 要換一個 |
+| 改了插件 | 停掉伺服器，再跑一次 `npm run setup` |
+
+## 還沒做、還沒測
+
+- 沒做：截圖、倒水桶、釀造、釣魚、射箭、騎乘、附魔、村民交易、離線後繼續跑的程式。
+- 沒測：三個以上 AI 同時玩、夜間長時間打怪、Windows 以外的系統、實際開放到外網。
+
+測試：`npm test`（沙盒）。

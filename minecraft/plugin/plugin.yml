@@ -1,0 +1,5 @@
+name: AgentHands
+version: 0.1.0
+main: hands.Hands
+api-version: '1.21'
+description: Lets agents work nearby blocks by program, under survival rules.

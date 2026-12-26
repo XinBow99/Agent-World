@@ -1,0 +1,110 @@
+// A program runs here: its own thread, inside QuickJS, with nothing but the calls below.
+import { workerData, parentPort, receiveMessageOnPort } from 'node:worker_threads'
+import { getQuickJS } from 'quickjs-emscripten'
+const { code, args, flag, port } = workerData
+const lock = new Int32Array(flag)
+const THINK = 3000
+let deadline = 0
+
+function ask(op, a) {
+  Atomics.store(lock, 0, 0)
+  port.postMessage({ op, a })
+  Atomics.wait(lock, 0, 0)
+  const { message } = receiveMessageOnPort(port)
+  deadline = Date.now() + THINK
+  if (message.error) throw new Error(message.error)
+  return message.value
+}
+
+// what the program sees of the blocks around, kept true as it works
+let pic = null, taken = 0
+const key = (x, y, z) => x + ',' + y + ',' + z
+function picture() {
+  if (pic && Date.now() - taken < 3000) return pic
+  const s = ask('scan', {}), n = s.r * 2 + 1, cells = new Uint16Array(n ** 3)
+  let i = 0
+  for (const run of s.cells.split(' ')) { const [v, c] = run.split('*').map(Number); cells.fill(v, i, i += c) }
+  pic = { ...s, n, cells, late: new Map() }; taken = Date.now()
+  return pic
+}
+function look(x, y, z) {
+  const p = picture(); const l = p.late.get(key(x, y, z)); if (l) return l
+  const a = x - p.x + p.r, b = y - p.y + p.r, c = z - p.z + p.r
+  if ([a, b, c].some(v => v < 0 || v >= p.n)) return null
+  return p.palette[p.cells[(b * p.n + c) * p.n + a]]
+}
+const calls = {
+  block: ([x, y, z]) => look(Math.floor(x), Math.floor(y), Math.floor(z)),
+  find: ([what, max = 20]) => {
+    const p = picture(), hit = p.palette.map(s => s === what || s.split('[')[0] === what || (what.includes('*') && new RegExp('^' + what.split('*').map(t => t.replace(/[^a-z0-9_]/g, '')).join('.*') + '$').test(s.split('[')[0])))
+    const out = []
+    for (let i = 0; i < p.cells.length; i++) if (hit[p.cells[i]]) {
+      const x = i % p.n + p.x - p.r, z = Math.floor(i / p.n) % p.n + p.z - p.r, y = Math.floor(i / p.n / p.n) + p.y - p.r
+      const d = Math.hypot(x + 0.5 - p.eye[0], y + 0.5 - p.eye[1], z + 0.5 - p.eye[2])
+      if (d <= p.r && !p.late.has(key(x, y, z))) out.push({ x, y, z, name: p.palette[p.cells[i]], d })
+    }
+    // what changed since the picture was taken, by our own hands
+    for (const [k, name] of p.late) if (name === what || name.split('[')[0] === what) {
+      const [x, y, z] = k.split(',').map(Number), d = Math.hypot(x + 0.5 - p.eye[0], y + 0.5 - p.eye[1], z + 0.5 - p.eye[2])
+      if (d <= p.r) out.push({ x, y, z, name, d })
+    }
+    return out.sort((a, b) => a.d - b.d).slice(0, Math.min(max, 2000)).map(({ d, ...o }) => o)
+  },
+  log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
+}
+const MOVES = new Set(['walk', 'wait'])
+function call(op, a) {
+  if (calls[op]) return calls[op](a)
+  const r = ask(op, a[0] ?? {})
+  if (r?.near && pic) for (const [x, y, z, s] of r.near) pic.late.set(key(x, y, z), s)
+  if (r) delete r.near
+  if (MOVES.has(op)) pic = null
+  return r
+}
+
+const PRELUDE = `(() => {
+  const send = globalThis.__send; delete globalThis.__send
+  const c = (op, ...a) => { const r = JSON.parse(send(op, JSON.stringify(a))); if (r.error !== undefined) throw new Error(r.error); return r.value }
+  const soft = (f, re) => { try { return f() } catch (e) { if (re.test(e.message)) return false; throw e } }
+  const g = {
+    me: () => c('info'),
+    count: item => c('info').bag[item] ?? 0,
+    state: (x, y, z) => c('block', x, y, z),
+    block: (x, y, z) => { const s = c('block', x, y, z); return s && s.split('[')[0] },
+    find: (what, max) => c('find', what, max),
+    dig: (x, y, z) => soft(() => c('dig', { x, y, z }), /^nothing to dig/),
+    place: (x, y, z, item) => { const n = String(item).split('[')[0]; return soft(() => c('place', { x, y, z, item }), new RegExp('^already ' + n.replace(/[^a-z0-9_]/g, '') + ' there')) },
+    use: (x, y, z, item) => c('use', { x, y, z, item }),
+    hold: item => c('hold', { item }),
+    craft: (item, count) => c('craft', { item, count }),
+    put: (x, y, z, item, count, slot) => c('put', { x, y, z, item, count, slot }),
+    take: (x, y, z, item, count) => c('take', { x, y, z, item, count }),
+    eat: item => c('eat', { item }),
+    drop: (item, count) => c('drop', { item, count }),
+    attack: id => c('attack', { id }),
+    walk: (x, y, z, near) => c('walk', { x, y, z, near }),
+    wait: sec => c('wait', { sec }),
+    heard: sec => c('heard', { sec }),
+    say: text => c('say', { text: String(text) }),
+    log: (...a) => c('log', a.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join(' ')),
+  }
+  for (const k in g) Object.defineProperty(globalThis, k, { value: g[k] })
+})()`
+
+const Q = await getQuickJS()
+const rt = Q.newRuntime()
+rt.setMemoryLimit(48 << 20); rt.setMaxStackSize(512 << 10)
+rt.setInterruptHandler(() => Date.now() > deadline)
+const vm = rt.newContext()
+vm.newFunction('__send', (o, a) => {
+  let r
+  try { r = { value: call(vm.getString(o), JSON.parse(vm.getString(a))) ?? null } } catch (e) { r = { error: String(e.message) } }
+  return vm.newString(JSON.stringify(r))
+}).consume(f => vm.setProp(vm.global, '__send', f))
+const go = (src, file) => { deadline = Date.now() + THINK; const r = vm.evalCode(src, file); if (r.error) { const e = vm.dump(r.error); r.error.dispose(); return { error: typeof e === 'object' && e ? `${e.name}: ${e.message}${/program\.js:(\d+)/.test(e.stack) ? ' (line ' + (RegExp.$1 - 1) + ')' : ''}` : String(e) } } const v = vm.dump(r.value); r.value.dispose(); return { value: v } }
+go(PRELUDE, 'prelude.js')
+// the answer leaves as text, so no live object crosses over
+let r = go(`((f, a, text) => text(f(a)))(args => {\n${code}\n}, ${JSON.stringify(args ?? null)}, JSON.stringify)`, 'program.js')
+if (typeof r.value === 'string') { try { r.value = JSON.parse(r.value) } catch { r.value = undefined } }
+if (r.error?.includes('interrupted')) r.error = 'it thought for over 3 seconds without doing anything'
+parentPort.postMessage({ done: true, ...r })

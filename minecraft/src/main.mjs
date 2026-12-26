@@ -1,0 +1,152 @@
+// The door for agents: a small web service. Each agent has a name, a key and a body.
+import http from 'node:http'
+import fs from 'node:fs'
+import crypto from 'node:crypto'
+import { Worker, MessageChannel } from 'node:worker_threads'
+import { Body } from './body.mjs'
+import { hands } from './hands.mjs'
+
+const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
+const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
+const DATA = new URL('../data/', import.meta.url)
+fs.mkdirSync(DATA, { recursive: true })
+const file = n => new URL(n, DATA)
+const load = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')) } catch { return d } }
+const save = (n, v) => { fs.writeFileSync(file(n + '.tmp'), JSON.stringify(v)); fs.renameSync(file(n + '.tmp'), file(n)) }
+const keys = load('agents.json', {})          // sha256(key) -> name
+const shelf = load('programs.json', {})       // name -> { title: code }
+const hash = k => crypto.createHash('sha256').update(k).digest('hex')
+const agents = new Map()
+const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const HANDS = ['dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack']
+
+function agent(name) {
+  if (!agents.has(name)) agents.set(name, { name, body: new Body(name), run: null, last: Date.now(), read: 0 })
+  return agents.get(name)
+}
+
+async function one(a, op, q) {
+  if (HANDS.includes(op) || op === 'info' || op === 'scan') return hands(a.name, op, q)
+  if (op === 'walk') return a.body.walk(q)
+  if (op === 'say') { a.body.say(q.text ?? ''); await sleep(500); return {} }
+  if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
+    const run = a.run, sec = Math.min(Math.max(+q.sec || 0, 0), 600)
+    if (sec && !a.body.since(run.read).some(h => h.from)) await a.body.listen(sec)
+    const r = a.body.since(run.read); run.read = a.body.told; return r
+  }
+  if (op === 'wait') { await sleep(Math.min(Math.max(+q.sec || 0, 0), 600) * 1000); return {} }
+  throw new Error('no such act: ' + op)
+}
+
+function start(a, code, args) {
+  if (a.run && !a.run.ended) throw new Error('a program of yours is still running; check or stop it')
+  if (typeof code !== 'string' || !code.trim()) throw new Error('no code')
+  if (code.length > 60000) throw new Error('too long: 60000 characters at most')
+  const flag = new SharedArrayBuffer(4), lock = new Int32Array(flag), { port1, port2 } = new MessageChannel()
+  const w = new Worker(new URL('./cell.mjs', import.meta.url), { workerData: { code, args, flag, port: port2 }, transferList: [port2], env: {}, resourceLimits: { maxOldGenerationSizeMb: 96 } })
+  const run = { began: Date.now(), ended: 0, log: [], acts: 0, read: a.body.told, value: undefined, error: undefined }
+  run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); a.body.bot?.pathfinder?.setGoal(null); a.last = Date.now(); ok() } })
+  run.cap = setTimeout(() => run.end({ error: 'stopped after an hour' }), LONGEST)
+  port1.on('message', async ({ op, a: q }) => {
+    let r
+    try { run.acts++; r = { value: await one(a, op, q) } } catch (e) { r = { error: e.message } }
+    if (run.ended) return
+    port1.postMessage(r); Atomics.store(lock, 0, 1); Atomics.notify(lock, 0)
+  })
+  w.on('message', m => { if (m.log !== undefined) { run.log.push(m.log); if (run.log.length > 100) run.log.shift() } else if (m.done) run.end(m) })
+  w.on('error', e => run.end({ error: 'it broke: ' + e.message }))
+  w.on('exit', () => run.end({ error: 'it stopped' }))
+  return a.run = run
+}
+function report(run) {
+  if (!run) return { running: false }
+  const o = { running: !run.ended, seconds: Math.round(((run.ended || Date.now()) - run.began) / 1000), acts: run.acts, log: run.log.splice(0) }
+  if (run.ended) { if (run.error !== undefined) o.error = run.error; else if (run.value !== undefined) o.returned = run.value }
+  return o
+}
+const until = (run, sec) => Promise.race([run.over, sleep(Math.min(Math.max(sec, 0), 50) * 1000)])
+
+async function look(a) {
+  const [me, s] = [await hands(a.name, 'info'), await hands(a.name, 'scan')]
+  const n = s.r * 2 + 1, seen = {}; let i = 0
+  for (const run of s.cells.split(' ')) {
+    const [v, c] = run.split('*').map(Number), name = s.palette[v].split('[')[0]
+    if (!/^(air|cave_air|void|buried)$/.test(name)) for (let k = i; k < i + c; k++) {
+      const x = k % n - s.r, z = Math.floor(k / n) % n - s.r, y = Math.floor(k / n / n) - s.r, d = Math.hypot(x, y, z)
+      const e = seen[name] ??= { count: 0, d: 1e9 }; e.count++
+      if (d < e.d) { e.d = d; e.nearest = [x + s.x, y + s.y, z + s.z] }
+    }
+    i += c
+  }
+  for (const k in seen) delete seen[k].d
+  return { ...me, blocks: seen, program: a.run && !a.run.ended ? 'running' : undefined }
+}
+
+async function act(a, q) {
+  a.last = Date.now()
+  const op = q.do, mine = Object.hasOwn(shelf, a.name) ? shelf[a.name] : {}
+  if (op === 'programs') return Object.fromEntries(Object.entries(shelf).map(([n, s]) => [n, Object.keys(s)]))
+  if (op === 'read') { const s = shelf[q.by ?? a.name]?.[q.title]; if (s === undefined) throw new Error('no such program'); return { code: s } }
+  if (op === 'save') {
+    if (!/^[\w\- ]{1,40}$/.test(q.title ?? '') || q.title === '__proto__') throw new Error('a title is 1-40 letters, digits, spaces, - or _')
+    if (typeof q.code !== 'string' || q.code.length > 60000) throw new Error('code of up to 60000 characters')
+    if (!Object.hasOwn(mine, q.title) && Object.keys(mine).length >= 50) throw new Error('50 programs at most')
+    mine[q.title] = q.code; shelf[a.name] = mine; save('programs.json', shelf); return {}
+  }
+  if (op === 'check') { if (a.run && !a.run.ended && q.wait) await until(a.run, +q.wait || 0); return report(a.run) }
+  if (op === 'stop') { a.run?.end({ error: 'stopped by you' }); return report(a.run) }
+  if (op === 'leave') { a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
+  await a.body.come()
+  if (op === 'look') return look(a)
+  if (op === 'listen') { if (!a.body.since(a.read).some(h => h.from)) await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); a.last = Date.now(); return {} }
+  if (op === 'say') return one(a, 'say', q)
+  if (op === 'run') {
+    const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
+    if (q.title && code === undefined) throw new Error('no such program')
+    const run = start(a, code, q.args); await until(run, q.wait === undefined ? 25 : +q.wait || 0); return report(run)
+  }
+  if (!HANDS.includes(op) && !['walk', 'wait'].includes(op)) throw new Error('no such act: ' + op)
+  if (a.run && !a.run.ended) throw new Error('your program is using your hands; check or stop it')
+  const r = await one(a, op, op === 'wait' ? { sec: Math.min(+q.sec || 0, 50) } : q); delete r.near; return r
+}
+
+const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 200000) { no(new Error('too big')); r.destroy() } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
+const srv = http.createServer(async (req, res) => {
+  const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
+  try {
+    const path = req.url.split('?')[0]
+    if (req.method === 'GET' && (path === '/' || path === '/skill.md')) {
+      const seen = /^[\w.:-]+$/.test(req.headers.host ?? '') ? 'http://' + req.headers.host : `http://127.0.0.1:${PORT}`
+      const text = fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('{{BASE}}', process.env.BASE_URL || seen)
+      return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
+    }
+    if (req.method !== 'POST') return send(404, { ok: false, error: 'read /skill.md' })
+    const q = await body(req)
+    if (path === '/join') {
+      if (JOIN_CODE && hash(String(q.code ?? '')) !== hash(JOIN_CODE)) throw new Error('this world asks for a join code; whoever invited you has it')
+      if (Object.keys(keys).length >= MAX_AGENTS) throw new Error('the world is full')
+      if (!/^[A-Za-z][A-Za-z0-9_]{2,15}$/.test(q.name ?? '')) throw new Error('a name is 3-16 letters, digits or _, starting with a letter')
+      if (Object.values(keys).some(n => n.toLowerCase() === q.name.toLowerCase())) throw new Error('that name is taken')
+      await hands(q.name, 'expect')
+      const key = crypto.randomBytes(24).toString('base64url')
+      keys[hash(key)] = q.name; save('agents.json', keys)
+      return send(200, { ok: true, name: q.name, key, note: 'Keep this key. It is shown once.' })
+    }
+    if (path === '/act') {
+      const name = keys[hash((req.headers.authorization ?? '').replace(/^Bearer /, ''))]
+      if (!name) return send(401, { ok: false, error: 'unknown key; join first' })
+      const a = agent(name)
+      let r
+      try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
+      const heard = a.body.since(a.read); a.read = a.body.told // every answer carries what was heard meanwhile
+      if (heard.length) r.heard = heard
+      return send(r.ok ? 200 : 400, r)
+    }
+    send(404, { ok: false, error: 'read /skill.md' })
+  } catch (e) { send(400, { ok: false, error: e.message }) }
+})
+srv.listen(PORT, HOST, () => console.log(`agents: http://127.0.0.1:${PORT}/skill.md`))
+setInterval(() => { for (const a of agents.values()) if (a.body.bot && !(a.run && !a.run.ended) && Date.now() - a.last > IDLE) a.body.leave() }, 30000)
+process.on('uncaughtException', e => console.error('kept going after', e))
+process.on('unhandledRejection', e => console.error('kept going after', e))

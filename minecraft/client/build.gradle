@@ -1,0 +1,11 @@
+// A plain Minecraft 1.21.11 client for looking at the agents' world on this computer.
+plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17-SNAPSHOT' }
+dependencies {
+	minecraft 'com.mojang:minecraft:1.21.11'
+	mappings loom.officialMojangMappings()
+	modImplementation 'net.fabricmc:fabric-loader:0.19.3'
+}
+loom.runs.client {
+	runDir = 'run'
+	programArgs '--username', project.property('player'), '--quickPlayMultiplayer', 'localhost:25565'
+}

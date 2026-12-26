@@ -1,0 +1,11 @@
+node_modules/
+server/
+data/
+build.json
+plugin/out/
+plugin/cp.args
+plugin/manifest.txt
+client/.gradle/
+client/build/
+client/run/
+keys/

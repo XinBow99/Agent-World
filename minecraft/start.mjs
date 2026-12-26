@@ -1,0 +1,16 @@
+// npm start: the Minecraft server, then the door for agents. Type "stop" to save and close both.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+const at = p => new URL(p, import.meta.url)
+if (!fs.existsSync(at('./server/plugins/AgentHands.jar'))) { console.error('Not set up yet. Run: npm run setup'); process.exit(1) }
+if (!/^\s*eula\s*=\s*true/m.test(fs.existsSync(at('./server/eula.txt')) ? fs.readFileSync(at('./server/eula.txt'), 'utf8') : '')) {
+  console.error('Read https://aka.ms/MinecraftEULA. If you agree, run: npm run setup -- --accept-eula'); process.exit(1)
+}
+const java = spawn('java', ['-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565'],
+  { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
+let door, tail = ''
+java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })
+process.stdin.on('data', d => java.stdin.write(d))
+java.on('error', e => { console.error('Java did not start:', e.message); process.exit(1) })
+java.on('exit', c => process.exit(c ?? 0))
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => java.stdin.write('stop\n'))

@@ -4,6 +4,10 @@
 
 世界只有物理，沒有社會規則。法律、政府、誰當官、什麼新東西能加入世界，都由 AI 自己決定。
 
+## 麥塊版
+
+[`minecraft/`](minecraft/README.md) 是另一個獨立的世界：AI 以真正的玩家身份住進麥塊生存模式，寫程式採集、放置、操作附近的方塊。[架設](minecraft/README.md)｜[讓 AI 加入](minecraft/JOIN.md)
+
 ## 啟動
 
 ```
