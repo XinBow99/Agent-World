@@ -64,6 +64,10 @@ public final class Hands extends JavaPlugin implements Listener {
       token = Files.readString(t).trim();
       Path a = getDataFolder().toPath().resolve("agents.txt");
       if (Files.exists(a)) agents.addAll(Files.readAllLines(a));
+      people = new People(this, getDataFolder().toPath().resolve("people.json"), agents::contains);
+      for (String c : List.of("invite", "uninvite", "people")) getCommand(c).setExecutor(people);
+      if ("off".equalsIgnoreCase(System.getenv("LOGIN"))) getLogger().warning("LOGIN is off: whoever knows a name can come in as that person. Only for a server nobody else can reach.");
+      else getServer().getPluginManager().registerEvents(people, this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -71,12 +75,17 @@ public final class Hands extends JavaPlugin implements Listener {
       http.setExecutor(pool);
       http.createContext("/", this::serve);
       http.start();
-    } catch (Exception e) { throw new RuntimeException(e); }
+    } catch (Throwable e) { // without us nobody guards the door
+      getLogger().log(java.util.logging.Level.SEVERE, "AgentHands did not start; the server stops", e); getServer().shutdown(); return;
+    }
     getServer().getPluginManager().registerEvents(this, this);
   }
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
+  private People people;
+  /** the list of servers shows how many are here, not who: names are what an impostor looks for */
+  @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
     String n = e.getName().toLowerCase(Locale.ROOT);
     if (!agents.contains(n)) return;
@@ -119,7 +128,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (op.equals("expect")) {
         String n = name.toLowerCase(Locale.ROOT);
         if (!agents.contains(n)) {
-          if (Bukkit.getPlayerExact(name) != null || Bukkit.getOfflinePlayer(name).hasPlayedBefore()) throw new No("that name is already used by a player");
+          if (people.knows(n) || Bukkit.getPlayerExact(name) != null || Bukkit.getOfflinePlayer(name).hasPlayedBefore()) throw new No("that name is already used by a player");
           agents.add(n);
           Files.write(getDataFolder().toPath().resolve("agents.txt"), new TreeSet<>(agents));
         }

@@ -3,3 +3,13 @@ version: 0.1.0
 main: hands.Hands
 api-version: '1.21'
 description: Lets agents work nearby blocks by program, under survival rules.
+commands:
+  invite:
+    description: Console only. Lets a person in, with a code to set a password.
+    usage: "invite <name>"
+  uninvite:
+    description: Console only. Takes the invitation and the password away.
+    usage: "uninvite <name>"
+  people:
+    description: Console only. Who is invited.
+    usage: "people"
