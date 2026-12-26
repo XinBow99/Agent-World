@@ -50,6 +50,8 @@ public final class Hands extends JavaPlugin implements Listener {
   private Method placement;
 
   @Override public void onEnable() {
+    String keep = System.getenv("KEEP_INVENTORY"); // unset: leave the world's own rule as it is
+    if (keep != null && !keep.isBlank()) for (World w : Bukkit.getWorlds()) w.setGameRule(GameRule.KEEP_INVENTORY, keep.trim().matches("(?i)1|true|yes|on"));
     try {
       Files.createDirectories(getDataFolder().toPath());
       Path t = getDataFolder().toPath().resolve("token");
@@ -777,7 +779,7 @@ public final class Hands extends JavaPlugin implements Listener {
   }
   @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void end(org.bukkit.event.entity.PlayerDeathEvent e) {
     if (!agent(e.getEntity())) return; Location l = e.getEntity().getLocation();
-    feel(e.getEntity(), "you died at " + l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ() + "; what you carried lies there for 5 minutes");
+    feel(e.getEntity(), "you died at " + l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ() + (e.getKeepInventory() ? "; you kept what you carried" : "; what you carried lies there for 5 minutes"));
   }
   @EventHandler public void fish(org.bukkit.event.player.PlayerFishEvent e) {
     if (!agent(e.getPlayer())) return;

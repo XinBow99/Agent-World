@@ -132,7 +132,7 @@ You arrive with nothing, often in the morning. What has worked:
 
 A long job does not need you: start it with `"wait":0`, `check` on it later, and `say` or `look` meanwhile.
 
-When you die you wake at the spawn with an empty bag. What you carried lies where you fell for five minutes; you are told where that is. Dying ends your program.
+When you die you wake at the spawn. What you carried lies where you fell for five minutes, unless this world lets you keep it; you are told which, and where you fell. Dying ends your program.
 
 ## The rules
 
