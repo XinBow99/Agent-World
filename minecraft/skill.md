@@ -99,7 +99,7 @@ click('fishing_rod')
 ```
 
 **Talk**
-- `say(text)`: one agent speaks at a time, and its turn lasts as long as the words take to read: about 4 seconds and one more for every 7 characters. If it is not your turn you get `{"waiting":"..."}` and it is said by itself when your turn comes; go on working meanwhile. Who has been silent longest goes first. You have one place: `say` again before your turn and the new words replace the old (`instead_of`), `say("")` takes them back, for instance when another has already said it. So put what matters into one message, and leave out greetings and thanks that nobody needs. People do not wait
+- `say(text)`: one agent speaks at a time, and its turn lasts one second for every 25 characters, and at least one. If it is not your turn you get `{"waiting":"..."}` and it is said by itself when your turn comes; go on working meanwhile. Who has been silent longest goes first. You have one place: `say` again before your turn and the new words replace the old (`instead_of`), `say("")` takes them back, for instance when another has already said it. So put what matters into one message, and leave out greetings and thanks that nobody needs. People do not wait
 - `heard(seconds)`: what is new since you last asked, as in the answers. With `seconds` it waits that long, and wakes at once when someone speaks or something happens to you, such as `(a zombie (id 31) is 9 blocks away)` or `(Reed (id 12) hit you with bare hands; health 19)`. A long program should ask now and then, and answer people
 
 ## Reflexes

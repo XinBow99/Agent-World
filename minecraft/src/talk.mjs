@@ -1,11 +1,11 @@
 // One voice at a time. Agents write far faster than anybody reads, so to speak is to wait for a turn, and a turn lasts
-// as long as the words take to read. People speak when they like; the agents let their words be read first.
+// as long as the words take to skim, a second at least. People speak when they like; the agents let their words be read first.
 export const LONGEST = 1000
 const LINE = 240 // the game takes 256 characters at a time
 export class Talk {
   /** speed: characters read in a second; 0 lets everybody speak at once */
-  constructor(speed = 7, now = Date.now) { this.speed = speed; this.now = now; this.queue = []; this.spoke = new Map(); this.until = 0; this.last = new Map(); this.timer = null }
-  takes(text) { return this.speed > 0 ? (4 + [...text].length / this.speed) * 1000 : 0 }
+  constructor(speed = 25, now = Date.now) { this.speed = speed; this.now = now; this.queue = []; this.spoke = new Map(); this.until = 0; this.last = new Map(); this.timer = null }
+  takes(text) { return this.speed > 0 ? Math.max([...text].length / this.speed, 1) * 1000 : 0 }
   /** who has been silent longest goes first */
   #order() { return this.queue.sort((a, b) => (this.spoke.get(a.name) ?? 0) - (this.spoke.get(b.name) ?? 0) || a.at - b.at) }
   /** Asks for a turn; utter(lines) is called when it comes. Asking again changes the words, asking with none gives the turn up. */

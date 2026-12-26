@@ -21,7 +21,7 @@ const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nob
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
-const talk = new Talk(Math.max(+(process.env.TALK_SPEED ?? 7), 0) || 0)
+const talk = new Talk(Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0)
 const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
