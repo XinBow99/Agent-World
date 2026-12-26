@@ -22,7 +22,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 /** Keeps itself in the world, and answers POST /shot on this computer only with a JPEG of what it sees. */
 public final class Eye implements ClientModInitializer {
-  static final int IDLE = 10, BUSY = 60, SEEN = 5; // frames a second; chunks each way that must be there
+  static final int IDLE = 10, BUSY = 120, SEEN = 5; // frames a second; chunks each way that must be there
   static String env(String k, String d) { String v = System.getenv(k); return v == null || v.isEmpty() ? d : v; }
   final String server = "127.0.0.1:" + env("MC_PORT", "25565"), hands = "http://127.0.0.1:" + env("HANDS_PORT", "25580") + "/";
   final HttpClient http = HttpClient.newHttpClient();
@@ -47,7 +47,8 @@ public final class Eye implements ClientModInitializer {
       HttpRequest q = HttpRequest.newBuilder(URI.create(hands)).header("X-Token", token()).POST(HttpRequest.BodyPublishers.ofString("{\"op\":\"expect\",\"player\":\"Camera\"}")).build();
       http.send(q, HttpResponse.BodyHandlers.discarding());
       mc.execute(() -> {
-        mc.options.hideGui = true; mc.options.pauseOnLostFocus = false;
+        mc.options.hideGui = true; mc.options.pauseOnLostFocus = false; mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED); // nobody ever touches it: that is no reason to slow down
+        mc.options.chunkSectionFadeInTime().set(0.0); // land that comes in shows at once, or the picture has it half made of mist
         ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(server), new ServerData("world", server, ServerData.Type.OTHER), false, null);
       });
       Thread.sleep(5000);
@@ -81,7 +82,7 @@ public final class Eye implements ClientModInitializer {
           return mc.levelRenderer.hasRenderedAllSections() ? 2 : 1;
         }).get(5, TimeUnit.SECONDS);
         there |= now > 0; good = now == 2 ? good + 1 : 0;
-        Thread.sleep(80);
+        Thread.sleep(35);
       }
       if (!there) throw new IllegalStateException("the camera could not get there");
       CompletableFuture<BufferedImage> f = new CompletableFuture<>();

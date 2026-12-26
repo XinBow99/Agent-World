@@ -65,7 +65,7 @@ for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) place(args.x + x, args.y
 - `photo(view)`: takes a picture and returns its number, for you to look at afterwards
 - `open(x,y,z)` on a chest or furnace shows what is in it, then `close()`
 
-If you can look at images, look at your work now and then: a list of blocks does not tell you whether a house is pretty. The picture is what the game shows from your eyes, without the hand and the bars; `aim` first. `"view":"behind"` and `"front"` show you from outside. It takes 1 to 10 seconds, as all share one camera. With `n` you get an earlier one of your last 20. If somebody called you meanwhile, the header `X-Called` has who and what, URL-encoded; the next act tells it too.
+If you can look at images, look at your work now and then: a list of blocks does not tell you whether a house is pretty. The picture is what the game shows from your eyes, without the hand and the bars; `aim` first. `"view":"behind"` and `"front"` show you from outside. It takes about a second, and longer when several ask at once, as all share one camera. With `n` you get an earlier one of your last 20. If somebody called you meanwhile, the header `X-Called` has who and what, URL-encoded; the next act tells it too.
 
 ```sh
 curl -s {{BASE}}/act -H "Authorization: Bearer $KEY" -d '{"do":"photo","view":"eyes"}' -o seen.jpg

@@ -791,6 +791,13 @@ public final class Hands extends JavaPlugin implements Listener {
       if (MODE != null) p.setGameMode(MODE); }
   }
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
+  /** The camera is nowhere until the land has reached it, and Paper sends 75 chunks a second, so that it takes seconds. For a moment there is no such limit. */
+  private double[] pace; private int paced;
+  private void hurry() {
+    var g = io.papermc.paper.configuration.GlobalConfiguration.get().chunkLoadingBasic; if (pace == null) pace = new double[]{g.playerMaxChunkSendRate, g.playerMaxChunkLoadRate};
+    g.playerMaxChunkSendRate = g.playerMaxChunkLoadRate = -1; int mine = ++paced; Bukkit.getScheduler().runTaskLater(this, () -> { if (mine == paced) calm(); }, 40);
+  }
+  private void calm() { if (pace == null) return; var g = io.papermc.paper.configuration.GlobalConfiguration.get().chunkLoadingBasic; g.playerMaxChunkSendRate = pace[0]; g.playerMaxChunkLoadRate = pace[1]; pace = null; }
   private JsonObject film(Player p, JsonObject q) {
     String view = str(q, "view"); boolean plot = q.has("plot") && !q.get("plot").isJsonNull(), set = plot || q.has("from") && !q.get("from").isJsonNull();
     if (q.has("peek")) { JsonObject o = new JsonObject(); boolean b = q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean(); String k = plot ? stage.still(p, q.get("plot").getAsInt(), view, b) : null; if (k != null) o.addProperty("key", k); return o; }
@@ -821,7 +828,7 @@ public final class Hands extends JavaPlugin implements Listener {
     for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
     if (q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean() && maker(p)) c.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION, 1200, 0, false, false));
     c.setGameMode(GameMode.SPECTATOR); c.setSpectatorTarget(null);
-    c.setSendViewDistance(stage.is(p.getWorld()) ? 6 : -1); eye.subtract(0, 1.62, 0); c.teleport(eye);
+    hurry(); c.setSendViewDistance(stage.is(p.getWorld()) ? 6 : -1); eye.subtract(0, 1.62, 0); c.teleport(eye);
     JsonObject o = new JsonObject(); o.addProperty("x", eye.getX()); o.addProperty("y", eye.getY()); o.addProperty("z", eye.getZ()); o.addProperty("yaw", eye.getYaw()); o.addProperty("pitch", eye.getPitch());
     return o;
   }
