@@ -191,8 +191,8 @@ async function act(a, q) {
   await a.body.come()
   if (op === 'called') { // for a script that waits while its agent does not: it takes nothing away from the next answer
     for (const end = Date.now() + Math.min(Math.max(+(q.wait ?? 50) || 0, 0), 50) * 1000; ;) {
-      const c = a.calls.untold(3000); if (c.length || Date.now() > end) return { waiting_for_you: c.map(({ from, said }) => ({ from, said })) }
-      await sleep(500)
+      const c = a.calls.untold(1000); if (c.length || Date.now() > end) return { waiting_for_you: c.map(({ from, said }) => ({ from, said })) }
+      await sleep(250)
     }
   }
   if (op === 'look') return look(a)
