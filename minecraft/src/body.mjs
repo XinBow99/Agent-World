@@ -83,7 +83,10 @@ export class Body {
       bot.once('end', r => { clearTimeout(t); no(new Error('could not enter the world: ' + r)) })
     })
     // The server holds a player to be 0.6000000238 wide. At exactly 0.6 every touch of a wall counts as clipping into it.
-    bot.physics.playerHalfWidth = 0.30001
+    // Both sizes are whole multiples of 1/65536, so that wall + size - size is the wall again, to the last bit. Otherwise at some
+    // walls (0.30001 at 1, 128, 1024) the body counts as already inside, walks on into it, and is put back by the server for ever.
+    bot.physics.playerHalfWidth = 19661 / 65536
+    bot.physics.playerHeight = 117965 / 65536
     const m = new Movements(bot)
     Object.assign(m, { canDig: false, allow1by1towers: false, allowParkour: false, scafoldingBlocks: [], maxDropDown: 3 })
     // Doors and gates that a hand can open are ways through; #doors() works them on the way.
@@ -245,6 +248,7 @@ export class Body {
     let cut = null
     this.walking = e => { cut = e }
     try {
+      let held = null
       for (let again = 0; again < 5; again++) {
         const way = this.#plan(bot, goal)
         if (!way) return false
@@ -267,6 +271,8 @@ export class Body {
             await sleep(40)
           }
         }
+        if (lost && held && held.distanceTo(bot.entity.position) < 0.5) return false // twice at the same spot
+        held = bot.entity.position.clone()
         if (!lost || goal.isEnd(bot.entity.position.offset(0, 0.3, 0).floored())) return true
       }
       return false
