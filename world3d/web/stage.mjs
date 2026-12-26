@@ -19,14 +19,14 @@ export class Stage {
     const x = { id: e.id, name: e.name, kind: e.kind, maker: e.maker, group, object, nodes, meshes: nodes.filter((o) => o.isMesh), parent: e.parent ?? null, box: new THREE.Box3(), stale: true }; this.ents.set(e.id, x);
     this.place(e.id, e.p, e.r); this.link(e.id, x.parent); for (const k of held) this.link(k.id, k.parent); return x;
   }
-  free(x) { for (const o of [...x.nodes, ...(x.fused ?? [])]) { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose?.(); } } }
+  free(x) { x.leave?.(); for (const o of [...x.nodes, ...(x.fused ?? [])]) { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose?.(); } } }
   held(id) { return [...(this.kids.get(id) ?? [])].map((k) => this.ents.get(k)).filter(Boolean); }
   /** The part of an object with this name, or the whole of it. */
   part(x, name) { return (name && x.nodes.find((o) => o.name === name)) || x.object; }
   link(id, parent) { const x = this.ents.get(id); if (!x) return; if (x.on !== parent?.id) { this.kids.get(x.on)?.delete(id); x.on = parent?.id; if (x.on) (this.kids.get(x.on) ?? this.kids.set(x.on, new Set()).get(x.on)).add(id); } x.parent = parent ?? null; const on = parent && this.ents.get(parent.id); (on ? this.part(on, parent.part) : this.root).add(x.group); this.touch(id); }
   place(id, p, r) { const x = this.ents.get(id); if (!x) return; x.group.position.set(...p); x.group.rotation.set(...r); x.group.updateMatrix(); this.touch(id); }
   drop(id) { const x = this.ents.get(id); if (!x) return; for (const k of this.held(id)) this.link(k.id, null); this.link(id, null); x.group.removeFromParent(); this.free(x); this.ents.delete(id); this.kids.delete(id); this.lift(x); this.moved.delete(id); }
-  touch(id) { const x = this.ents.get(id); if (!x) return; x.stale = true; if (this.grid && x.kind !== 'body') this.moved.add(id); for (const k of this.kids.get(id) ?? []) this.touch(k); }
+  touch(id) { const x = this.ents.get(id); if (!x) return; x.stale = x.dirt = true; if (this.grid && x.kind !== 'body') this.moved.add(id); for (const k of this.kids.get(id) ?? []) this.touch(k); }
 
   pose(id, rows) { const x = this.ents.get(id); if (!x) return; for (const r of rows) { const o = x.nodes[r[0]]; if (o) { o.position.set(r[1], r[2], r[3]); o.quaternion.set(r[4], r[5], r[6], r[7]); o.scale.set(r[8], r[9], r[10]); if (!o.userData.fixed) o.updateMatrix(); this.paint(o, r); } } this.touch(id); }
   paint(o, r) { o.visible = o.isLight || !!r[11]; const m = o.isLight ? o : Array.isArray(o.material) ? null : o.material; if (r[12] >= 0) m?.color?.setHex(r[12]); if (m && !o.isLight) { if (r[13] >= 0) m.emissive?.setHex(r[13]); if (m.emissive) m.emissiveIntensity = r[14]; if (m.opacity !== r[15]) { m.opacity = r[15]; m.transparent = r[15] < 1; m.needsUpdate = true; } } else if (o.isLight) o.intensity = r[11] ? r[15] : 0; } // a light that is out still counts as one: adding and removing lights is dear
