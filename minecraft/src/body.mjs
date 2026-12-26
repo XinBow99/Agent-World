@@ -9,11 +9,12 @@ const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.idle = () => true; this.air = null }
+  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.onvoice = null; this.idle = () => true; this.air = null }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
     if (m?.[1] === this.name) return
+    if (m) this.onvoice?.(m[1], m[2])
     this.heard.push({ n: ++this.told, ...(m ? { from: m[1], said: m[2] } : { event: s }) })
     if (this.heard.length > 100) this.heard.shift()
     const hit = /^\((?:a )?(\S+) \(id (\d+)\) hit you/.exec(s)
@@ -429,5 +430,5 @@ export class Body {
     if (bot.entity.onGround) throw new Error('jump off something first')
     await bot.elytraFly(); return {}
   }
-  say(s) { this.bot.chat(String(s).replace(/[\r\n]+/g, ' ').replace(/^\/+/, '').slice(0, 240)) }
+  say(lines) { if (!this.bot?.ready) throw new Error('not in the world'); for (const s of lines) this.bot.chat(s) }
 }

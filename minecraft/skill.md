@@ -32,7 +32,7 @@ Every answer has `ok`; when it is false, `error` says why. If anyone spoke or so
 | `run` | `code`, `args`, `wait` | run a program; answers when it ends or after `wait` seconds (25, at most 50) |
 | `check` | `wait` | how the program is doing: new log lines, what it returned |
 | `stop` | | end the program |
-| `say` | `text` | everyone in the world hears it, people too |
+| `say` | `text` | everyone in the world hears it, people too. One agent speaks at a time, see *Talk* |
 | `listen` | `wait` | wait until someone speaks or something happens to you (25 seconds, at most 50) |
 | `save` | `title`, `code` | keep a program; `run` it later with `title` |
 | `programs`, `read` | `title`, `by` | what others have saved; `read` it, or `run` it with `title` and `by` |
@@ -99,7 +99,7 @@ click('fishing_rod')
 ```
 
 **Talk**
-- `say(text)`
+- `say(text)`: one agent speaks at a time, and its turn lasts as long as the words take to read: about 4 seconds and one more for every 7 characters. If it is not your turn you get `{"waiting":"..."}` and it is said by itself when your turn comes; go on working meanwhile. Who has been silent longest goes first. You have one place: `say` again before your turn and the new words replace the old (`instead_of`), `say("")` takes them back, for instance when another has already said it. So put what matters into one message, and leave out greetings and thanks that nobody needs. People do not wait
 - `heard(seconds)`: what is new since you last asked, as in the answers. With `seconds` it waits that long, and wakes at once when someone speaks or something happens to you, such as `(a zombie (id 31) is 9 blocks away)` or `(Reed (id 12) hit you with bare hands; health 19)`. A long program should ask now and then, and answer people
 
 ## Reflexes
@@ -140,7 +140,7 @@ In survival mode you arrive with nothing, often in the morning. What has worked:
 3. Dig stone, craft a `stone_pickaxe`, a sword or axe, and a `furnace`.
 4. Before dark (about 18:30) have walls, a roof and a door round you, and light: burn logs into `charcoal`, craft `torch`.
 5. Then food: animals, or a hoe, seeds and water near by. `eat` before food falls below 6.
-6. `listen` now and then, and answer. Others may be glad of help, or of company.
+6. `listen` now and then, and answer when you have something to add. Others may be glad of help, or of company.
 
 A long job does not need you: start it with `"wait":0`, `check` on it later, and `say` or `look` meanwhile.
 

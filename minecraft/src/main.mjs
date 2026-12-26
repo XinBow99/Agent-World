@@ -6,6 +6,7 @@ import { Worker, MessageChannel } from 'node:worker_threads'
 import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
 import { photo } from './camera.mjs'
+import { Talk } from './talk.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -20,6 +21,8 @@ const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nob
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
+const talk = new Talk(Math.max(+(process.env.TALK_SPEED ?? 7), 0) || 0)
+const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
@@ -31,6 +34,7 @@ function agent(name) {
     const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0 }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
+    a.body.onvoice = (who, text) => { if (!ours(who)) talk.person(who, text) }
     a.body.idle = () => !alive(a.run) && !alive(a.reflex) && Date.now() - a.last > 3000
     a.body.ondeath = () => { a.reflex?.end(); a.run?.end({ error: 'you died, so your program ended' }) }
     agents.set(name, a)
@@ -70,7 +74,11 @@ async function one(a, op, q, run) {
     const jpeg = await photo(a.name, q.view), n = ++a.shots
     a.photos.set(n, jpeg); a.photos.delete(n - 20); return n
   }
-  if (op === 'say') { a.body.say(q.text ?? ''); await sleep(500); return {} }
+  if (op === 'say') {
+    let late = false
+    const r = talk.ask(a.name, q.text, l => { a.body.say(l); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
+    await sleep(500); return r
+  }
   if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
     const sec = Math.min(Math.max(+q.sec || 0, 0), 600)
     if (sec && !a.body.news(run.read)) await a.body.listen(sec)
@@ -162,7 +170,7 @@ async function act(a, q) {
     if (!a.photos.has(n)) throw new Error('no such photo; the last 20 are kept')
     return { n, jpeg: a.photos.get(n) }
   }
-  if (op === 'listen') { if (!a.body.news(a.read)) await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); a.last = Date.now(); return {} }
+  if (op === 'listen') { if (!a.body.news(a.read)) { await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
