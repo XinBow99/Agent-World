@@ -13,10 +13,10 @@ function shoot(where) {
     q.on('error', e => no(e.code === 'ECONNREFUSED' ? new Error('there is no camera in this world now') : e)); q.end(body)
   })
 }
-export function photo(name, { view, from, at, bright } = {}) {
+export function photo(name, { view, from, at, bright, plot } = {}) {
   if (waiting >= 12) return Promise.reject(new Error('too many wait for the camera; try again soon'))
   waiting++
-  const p = turn.then(async () => shoot(await hands(name, 'film', { view, from, at, bright }))).finally(() => { waiting-- })
+  const p = turn.then(async () => shoot(await hands(name, 'film', { view, from, at, bright, plot }))).finally(() => { waiting-- })
   turn = p.catch(() => {})
   return p
 }

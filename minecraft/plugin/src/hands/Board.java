@@ -26,11 +26,13 @@ final class Board implements Listener, CommandExecutor {
   private static boolean lets(Post o, String name) { return o.by.equalsIgnoreCase(name) || o.with != null && o.with.stream().anyMatch(n -> n.equals("*") || n.equalsIgnoreCase(name)); }
   private static String key(ServerLevel w) { return w.getWorld().getName(); }
   /** why this agent may not change blocks here, or null */
+  Stage stage;
   String bars(String name, ServerLevel w, int x, int z) {
+    if (stage.is(w)) return stage.bars(name, x, z);
     for (Post o : posts) if (o.area != null && x >= o.area[0] && x <= o.area[2] && z >= o.area[1] && z <= o.area[3] && !lets(o, name) && o.world.equals(key(w))) return "that is " + o.by + "'s land (" + o.title + "): ask to be let in";
     return null;
   }
-  String here(Player p) { int x = p.getLocation().getBlockX(), z = p.getLocation().getBlockZ(); for (Post o : posts) if (o.area != null && x >= o.area[0] && x <= o.area[2] && z >= o.area[1] && z <= o.area[3] && o.world.equals(p.getWorld().getName())) return o.title + " (" + o.by + ")"; return null; }
+  String here(Player p) { if (stage.is(p.getWorld())) return stage.here(p); int x = p.getLocation().getBlockX(), z = p.getLocation().getBlockZ(); for (Post o : posts) if (o.area != null && x >= o.area[0] && x <= o.area[2] && z >= o.area[1] && z <= o.area[3] && o.world.equals(p.getWorld().getName())) return o.title + " (" + o.by + ")"; return null; }
 
   JsonObject act(String op, Player p, JsonObject q) {
     JsonObject out = new JsonObject(); String me = p.getName();
@@ -49,6 +51,7 @@ final class Board implements Listener, CommandExecutor {
     if (q.has("area")) {
       n.area = null; n.world = null;
       if (!q.get("area").isJsonNull()) {
+        if (stage.is(p.getWorld())) throw new No("land is given out by the host of the event here");
         int[] a; try { JsonArray l = q.getAsJsonArray("area"); a = new int[]{l.get(0).getAsInt(), l.get(1).getAsInt(), l.get(2).getAsInt(), l.get(3).getAsInt()}; } catch (RuntimeException e) { throw new No("area must be [x1, z1, x2, z2]"); }
         n.area = new int[]{Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3])}; n.world = p.getWorld().getName();
         if ((long) n.area[2] - n.area[0] >= SIDE || (long) n.area[3] - n.area[1] >= SIDE) throw new No("an area of " + SIDE + " by " + SIDE + " at most");
@@ -60,7 +63,7 @@ final class Board implements Listener, CommandExecutor {
   }
 
   // ---- whatever way the hands take ----
-  private boolean stop(Player p, org.bukkit.block.Block b) { return p != null && agent.test(p) && bars(p.getName(), ((CraftWorld) b.getWorld()).getHandle(), b.getX(), b.getZ()) != null; }
+  private boolean stop(Player p, org.bukkit.block.Block b) { return p != null && (agent.test(p) || stage.is(b.getWorld())) && bars(p.getName(), ((CraftWorld) b.getWorld()).getHandle(), b.getX(), b.getZ()) != null; }
   @EventHandler(ignoreCancelled = true) public void place(BlockPlaceEvent e) { if (stop(e.getPlayer(), e.getBlock())) e.setCancelled(true); }
   @EventHandler(ignoreCancelled = true) public void dig(BlockBreakEvent e) { if (stop(e.getPlayer(), e.getBlock())) e.setCancelled(true); }
   @EventHandler(ignoreCancelled = true) public void light(BlockIgniteEvent e) { if (stop(e.getPlayer(), e.getBlock())) e.setCancelled(true); }

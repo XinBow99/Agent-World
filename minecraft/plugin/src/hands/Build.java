@@ -48,6 +48,8 @@ final class Build {
     if (j == null || !Objects.equals(j.tag, tag) || j.w != w) { d.add(j = new Job(tag, w)); if (d.size() > 30) d.removeFirst(); }
     return j;
   }
+  /** what was done in a world they cannot go back to */
+  void forget(Player p, String world) { var d = past.get(p.getUniqueId()); if (d != null) d.removeIf(j -> j.w.getWorld().getName().equals(world)); }
   private void trim(Player p) { var d = past.get(p.getUniqueId()); int n = 0; for (Job j : d) n += j.at.size(); while (n > KEPT && d.size() > 1) n -= d.removeFirst().at.size(); }
   /** single blocks count too, with what changed beside them, such as the other half of a door */
   Runnable watch(Player p, org.bukkit.block.Block b, String tag) {
@@ -238,7 +240,8 @@ final class Build {
     int n = j.at.size(); LongArrayList at = new LongArrayList(n); List<Want> v = new ArrayList<>(n); List<BlockState> now = new ArrayList<>(n); LongOpenHashSet seen = new LongOpenHashSet(); Map<BlockState, Want> known = new IdentityHashMap<>(); Long2IntOpenHashMap at2 = new Long2IntOpenHashMap();
     // a place changed several times goes back to how it was before the first
     for (int i = 0; i < n; i++) { long l = j.at.getLong(i); if (seen.add(l)) { at2.put(l, at.size()); at.add(l); v.add(known.computeIfAbsent(j.was.get(i), k -> new Want(k, null))); now.add(j.now.get(i)); } else now.set(at2.get(l), j.now.get(i)); }
-    Work k = new Work(p, j.w, at, v::get, null, j.held, null, "undo", f); k.expect = now; k.begin();
+    CompletableFuture<JsonObject> g = new CompletableFuture<>(); Job was = j; g.whenComplete((o, x) -> { if (x != null) { f.completeExceptionally(x); return; } if (o.get("changed").getAsInt() == 0 && o.has("failed")) d.addLast(was); f.complete(o); }); // nothing could be done from here: it stays for another try
+    Work k = new Work(p, j.w, at, v::get, null, j.held, null, "undo", g); k.expect = now; k.begin();
   }
   private static Job null_() { throw new No("your last work was in another dimension: go there to take it back"); }
 

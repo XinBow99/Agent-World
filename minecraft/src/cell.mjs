@@ -52,7 +52,7 @@ const calls = {
   },
   log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
 }
-const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo'])
+const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo', 'event'])
 function call(op, a) {
   if (calls[op]) return calls[op](a)
   const r = ask(op, a[0] ?? {})
@@ -101,6 +101,18 @@ const PRELUDE = `(() => {
     board: by => c('board', { by }).posts,
     post: (title, how) => c('post', { ...how, title }),
     unpost: title => c('unpost', { title }),
+    event: Object.assign(() => c('event'), {
+      host: (title, text) => c('event', { how: 'host', title, text }),
+      enter: () => c('event', { how: 'enter' }),
+      exit: () => c('event', { how: 'exit' }),
+      go: o => c('event', { ...o, how: 'go' }),
+      time: minutes => c('event', { how: 'time', minutes }),
+      tell: (to, text) => c('event', { how: 'tell', to, text }),
+      visit: n => c('event', { how: 'visit', n }),
+      answer: text => c('event', { how: 'answer', text: String(text) }),
+      reveal: what => c('event', { how: 'reveal', what }),
+      end: () => c('event', { how: 'end' }),
+    }),
     drive: (x, z) => c('drive', { x, z }),
     dismount: () => c('dismount'),
     open: (x, y, z) => c('open', y === undefined ? { id: x } : { x, y, z }),

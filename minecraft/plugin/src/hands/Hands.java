@@ -71,6 +71,7 @@ public final class Hands extends JavaPlugin implements Listener {
       board = new Board(getDataFolder().toPath().resolve("board.json"), this::agent); build = new Build(this, board, this::agent);
       getServer().getPluginManager().registerEvents(board, this);
       for (String c : List.of("board", "unpost")) getCommand(c).setExecutor(board);
+      stage = board.stage = new Stage(this, build, getDataFolder().toPath().resolve("event.json"), this::agent); getCommand("event").setExecutor(stage); getServer().getPluginManager().registerEvents(stage, this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -86,7 +87,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people; private Board board; private Build build;
+  private People people; private Board board; private Build build; private Stage stage;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -140,6 +141,7 @@ public final class Hands extends JavaPlugin implements Listener {
       }
       Player p = who(name);
       if (op.equals("film")) { f.complete(film(p, q)); return; }
+      if (op.equals("event")) { stage.act(p, q, f); return; }
       if (Board.OPS.contains(op)) { f.complete(board.act(op, p, q)); return; }
       if (Build.OPS.contains(op)) { build.start(op, p, q, f); return; }
       // a reflex takes over: digging under way is dropped, and the hands are free
@@ -788,11 +790,12 @@ public final class Hands extends JavaPlugin implements Listener {
   }
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
   private JsonObject film(Player p, JsonObject q) {
-    String view = str(q, "view"); boolean set = q.has("from") && !q.get("from").isJsonNull();
+    String view = str(q, "view"); boolean plot = q.has("plot") && !q.get("plot").isJsonNull(), set = plot || q.has("from") && !q.get("from").isJsonNull();
     Player c = Bukkit.getPlayerExact(CAMERA);
     if (c == null || !camera(c)) throw new No("there is no camera in this world now");
     Location eye = p.getEyeLocation(); org.bukkit.util.Vector way = eye.getDirection(); boolean own = false;
-    if (set) { // from wherever is good to see it, for those who build
+    if (plot) { eye = stage.eye(p, q.get("plot").getAsInt(), view); view = "set"; }
+    else if (set) { // from wherever is good to see it, for those who build
       if (!maker(p)) throw new No("from works only in creative mode; view can be eyes, behind or front");
       int[] a = Build.point(q, "from", 3), b = Build.point(q, "at", 3); eye = new Location(p.getWorld(), a[0] + .5, a[1] + .5, a[2] + .5);
       if (eye.distance(p.getEyeLocation()) > 128) throw new No("from is more than 128 blocks away: fly nearer");
@@ -811,7 +814,7 @@ public final class Hands extends JavaPlugin implements Listener {
       eye.add(way.multiply(hit == null ? 4 : Math.max(0, hit.getHitPosition().distance(eye.toVector()) - .3)));
     }
     if (own) c.hidePlayer(this, p); else c.showPlayer(this, p);
-    for (Player o : Bukkit.getOnlinePlayers()) if (o != p && o != c) c.showPlayer(this, o);
+    for (Player o : Bukkit.getOnlinePlayers()) if (o != c) { if (plot) c.hidePlayer(this, o); else if (o != p) c.showPlayer(this, o); }
     for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
     if (q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean() && maker(p)) c.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION, 1200, 0, false, false));
     c.setGameMode(GameMode.SPECTATOR); c.setSpectatorTarget(null);

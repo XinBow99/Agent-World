@@ -65,7 +65,7 @@ export class Body {
     bot.on('messagestr', m => this.hear(m.slice(0, 300)))
     bot.on('death', () => { this.walking?.(new Error('you died')); this.ondeath?.(); hands(this.name, 'interrupt').catch(() => {}) })
     this.air = null // where it hangs in the air, while it flies
-    bot.on('forcedMove', () => { if (this.air) { this.air = bot.entity.position.clone(); this.pushed++ } })
+    bot.on('forcedMove', () => { if (this.air) { if (this.air.distanceTo(bot.entity.position) > 20) this.walking?.(new Error('you were brought to another place')); this.air = bot.entity.position.clone(); this.pushed++ } })
     bot.on('death', () => { this.air = null })
     bot.on('physicsTick', () => {
       if (!this.air) return
@@ -83,6 +83,9 @@ export class Body {
       if (wet && c.sneak) bot.entity.velocity.y -= 0.04
     })
     this.#watch(bot)
+    let world // its name, to know when we are taken to another
+    const into = p => { const w = p.worldState?.name; if (world && w && w !== world) { this.air = null; this.walking?.(new Error('you were taken to another world')); this.onworld?.() } world = w ?? world }
+    bot._client.on('login', into); bot._client.on('respawn', into)
     bot.on('error', () => {})
     bot.on('end', () => { bot.ready = false; if (this.bot === bot) this.bot = null })
     await new Promise((ok, no) => {
@@ -107,8 +110,19 @@ export class Body {
     }
     bot.pathfinder.setMovements(m)
     bot.pathfinder.thinkTimeout = 6000
-    await bot.waitForChunksToLoad()
+    await this.#ground(bot)
     bot.ready = true
+  }
+  /** after a journey: until the land around is there */
+  async settle() { await sleep(300); if (this.bot) await this.#ground(this.bot) }
+  /** the library waits for where the body was; this waits for where it is, and not for ever */
+  async #ground(bot) {
+    for (let i = 0; i < 100 && this.bot === bot; i++) {
+      const p = bot.entity?.position; let all = !!p
+      for (let x = -2; all && x <= 2; x++) for (let z = -2; z <= 2; z++) if (!bot.world.getColumn((p.x >> 4) + x, (p.z >> 4) + z)) { all = false; break }
+      if (all) return
+      await sleep(100)
+    }
   }
   leave() { this.bot?.end(); this.bot = null }
   at() { const p = this.bot.entity.position; return { x: Math.floor(p.x), y: Math.floor(p.y + 0.01), z: Math.floor(p.z) } }
@@ -234,7 +248,7 @@ export class Body {
         if (known && !near && !there(this.air)) throw new Error('no way through the air')
       }
     } catch (e) {
-      if (/^(interrupted|you died|not in)/.test(e.message)) throw e
+      if (/^(interrupted|you died|you were|not in)/.test(e.message)) throw e
       const a = this.at(); throw new Error(`could not fly there (${e.message}); you are at ${a.x},${a.y},${a.z}`)
     } finally { this.walking = null }
     await sleep(60) // the server hears of the last step

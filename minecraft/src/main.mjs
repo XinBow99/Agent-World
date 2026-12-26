@@ -26,8 +26,8 @@ const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
-  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost']
-const LOOKS = ['survey', 'blocks', 'board', 'post', 'unpost'] // these need no hands
+  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event']
+const LOOKS = ['survey', 'blocks', 'board', 'post', 'unpost', 'event'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'land']
 
 function agent(name) {
@@ -36,6 +36,10 @@ function agent(name) {
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
     a.body.onvoice = (who, text) => { if (!ours(who)) talk.person(who, text) }
+    a.body.onworld = () => { // where its coordinates mean nothing
+      if (alive(a.run) && a.run.now?.op !== 'event') a.run.end({ error: 'you were taken to another world, so your program ended' })
+      if (alive(a.reflex)) a.reflex.end()
+    }
     a.body.idle = () => !alive(a.run) && !alive(a.reflex) && Date.now() - a.last > 3000
     a.body.ondeath = () => { a.reflex?.end(); a.run?.end({ error: 'you died, so your program ended' }) }
     agents.set(name, a)
@@ -73,6 +77,7 @@ const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#'
 async function one(a, op, q, run) {
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const r = await hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
+    if (op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal'].includes(q.how)) await a.body.settle()
     if (run && r.changed) run.blocks += r.changed
     if (run && r.failed) for (const why in r.failed) amiss(run, why, r.failed[why])
     return r
