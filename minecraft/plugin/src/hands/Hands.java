@@ -426,7 +426,8 @@ public final class Hands extends JavaPlugin implements Listener {
     if (spec == null) throw new No("place what?");
     ours(p, b); if (!maker(p)) return put(p, b, spec);
     Runnable watch = build.watch(p, b, tag); JsonObject o;
-    if (!nms(p).level().getBlockState(new BlockPos(b.getX(), b.getY(), b.getZ())).canBeReplaced()) throw new No("already " + id(b) + " there");
+    if (!nms(p).level().getBlockState(new BlockPos(b.getX(), b.getY(), b.getZ())).canBeReplaced()) { // something else is there: it makes room
+      if (spec.indexOf('[') < 0 && id(b).equals(spec.replaceFirst("^minecraft:", ""))) throw new No("already " + id(b) + " there"); o = build.one(p, b, spec, tag); o.add("near", near(b, true)); return o; }
     try { o = put(p, b, spec); watch.run(); } catch (No e) { if (e.getMessage().startsWith("no such")) throw e; o = build.one(p, b, spec, tag); o.add("near", near(b, true)); } // as a hand would, or else just so
     return o;
   }
@@ -791,6 +792,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
   private JsonObject film(Player p, JsonObject q) {
     String view = str(q, "view"); boolean plot = q.has("plot") && !q.get("plot").isJsonNull(), set = plot || q.has("from") && !q.get("from").isJsonNull();
+    if (q.has("peek")) { JsonObject o = new JsonObject(); boolean b = q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean(); String k = plot ? stage.still(p, q.get("plot").getAsInt(), view, b) : null; if (k != null) o.addProperty("key", k); return o; }
     Player c = Bukkit.getPlayerExact(CAMERA);
     if (c == null || !camera(c)) throw new No("there is no camera in this world now");
     Location eye = p.getEyeLocation(); org.bukkit.util.Vector way = eye.getDirection(); boolean own = false;
@@ -799,7 +801,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (!maker(p)) throw new No("from works only in creative mode; view can be eyes, behind or front");
       int[] a = Build.point(q, "from", 3), b = Build.point(q, "at", 3); eye = new Location(p.getWorld(), a[0] + .5, a[1] + .5, a[2] + .5);
       if (eye.distance(p.getEyeLocation()) > 128) throw new No("from is more than 128 blocks away: fly nearer");
-      if (!p.getWorld().isChunkLoaded(a[0] >> 4, a[2] >> 4) || eye.getBlock().getType().isOccluding()) throw new No("from is inside something solid, or too far");
+      if (!p.getWorld().isChunkLoaded(a[0] >> 4, a[2] >> 4)) throw new No("the land at from is not there yet: go nearer"); if (eye.getBlock().getType().isOccluding()) throw new No("from is inside " + id(eye.getBlock()) + ": take a place in the open");
       way = new org.bukkit.util.Vector(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (way.lengthSquared() == 0) throw new No("at must be another place than from"); eye.setDirection(way); view = "set";
     }
     switch (view == null ? "eyes" : view) {
@@ -818,7 +820,7 @@ public final class Hands extends JavaPlugin implements Listener {
     for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
     if (q.has("bright") && !q.get("bright").isJsonNull() && q.get("bright").getAsBoolean() && maker(p)) c.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION, 1200, 0, false, false));
     c.setGameMode(GameMode.SPECTATOR); c.setSpectatorTarget(null);
-    eye.subtract(0, 1.62, 0); c.teleport(eye);
+    c.setSendViewDistance(stage.is(p.getWorld()) ? 6 : -1); eye.subtract(0, 1.62, 0); c.teleport(eye);
     JsonObject o = new JsonObject(); o.addProperty("x", eye.getX()); o.addProperty("y", eye.getY()); o.addProperty("z", eye.getZ()); o.addProperty("yaw", eye.getYaw()); o.addProperty("pitch", eye.getPitch());
     return o;
   }

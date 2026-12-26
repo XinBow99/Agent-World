@@ -13,10 +13,14 @@ function shoot(where) {
     q.on('error', e => no(e.code === 'ECONNREFUSED' ? new Error('there is no camera in this world now') : e)); q.end(body)
   })
 }
-export function photo(name, { view, from, at, bright, plot } = {}) {
-  if (waiting >= 12) return Promise.reject(new Error('too many wait for the camera; try again soon'))
+const kept = new Map() // plots nobody builds on any more look the same to all
+const keep = (key, jpeg) => { if (key) { kept.set(key, jpeg); if (kept.size > 150) kept.delete(kept.keys().next().value) } return jpeg }
+export async function photo(name, { view, from, at, bright, plot } = {}) {
+  const { key } = plot === undefined || plot === null ? {} : await hands(name, 'film', { view, bright, plot, peek: true })
+  if (kept.has(key)) return kept.get(key)
+  if (waiting >= 12) throw new Error('too many wait for the camera; try again soon')
   waiting++
-  const p = turn.then(async () => shoot(await hands(name, 'film', { view, from, at, bright, plot }))).finally(() => { waiting-- })
+  const p = turn.then(async () => kept.get(key) ?? keep(key, await shoot(await hands(name, 'film', { view, from, at, bright, plot })))).finally(() => { waiting-- })
   turn = p.catch(() => {})
   return p
 }

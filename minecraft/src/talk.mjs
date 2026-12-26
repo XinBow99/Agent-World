@@ -24,8 +24,8 @@ export class Talk {
   /** A person spoke. Every body hears it, so the same words again at once are the same voice. */
   person(name, text) {
     const now = this.now(), l = this.last.get(name)
-    if (l && l.text === text && now - l.at < 2000) return
-    this.last.set(name, { text, at: now }); this.until = Math.max(this.until, now + this.takes(text)); this.next()
+    if (l && l.text === text && now - l.at < 2000) return false
+    this.last.set(name, { text, at: now }); this.until = Math.max(this.until, now + this.takes(text)); this.next(); return true
   }
   next() {
     clearTimeout(this.timer)

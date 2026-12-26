@@ -38,7 +38,7 @@ final class Build {
   record Want(BlockState state, Set<Property<?>> named) { boolean says(Property<?> p) { return named == null || named.contains(p); } }
   /** What one program, or one act, has changed. */
   static final class Job {
-    final Object tag; final ServerLevel w; final LongArrayList at = new LongArrayList(); final List<BlockState> was = new ArrayList<>(), now = new ArrayList<>(); final Long2ObjectMap<CompoundTag> held = new Long2ObjectOpenHashMap<>();
+    final Object tag; final ServerLevel w; final LongArrayList at = new LongArrayList(); final List<BlockState> was = new ArrayList<>(), now = new ArrayList<>(); final Long2ObjectMap<CompoundTag> held = new Long2ObjectOpenHashMap<>(); final Map<Long, BlockState> soil = new HashMap<>(); // grass that dies under what is put on it
     Job(Object tag, ServerLevel w) { this.tag = tag; this.w = w; }
     void add(long p, BlockState a, BlockState b) { at.add(p); was.add(a); now.add(b); }
   }
@@ -185,7 +185,7 @@ final class Build {
       if (c.getY() < w.getMinY() || c.getY() > w.getMaxY()) { no(l, "outside the world"); return; }
       if (!near(p, c.getX(), c.getZ()) || !w.isLoaded(c)) { no(l, "more than " + FAR + " blocks away: fly nearer"); return; }
       BlockState a = w.getBlockState(c), s = g.state; if (only != null && !only.test(a)) return;
-      if (undoing && a.getBlock() != expect.get(i).getBlock()) { lost++; return; }
+      if (undoing && a.getBlock() != expect.get(i).getBlock() && !(a.getBlock() == Blocks.DIRT && expect.get(i).getBlock() instanceof SpreadingSnowyDirtBlock)) { lost++; return; }
       if (s.hasProperty(BlockStateProperties.WATERLOGGED) && !g.says(BlockStateProperties.WATERLOGGED) && a.getFluidState().isSource() && a.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) s = s.setValue(BlockStateProperties.WATERLOGGED, true);
       CompoundTag tag = held == null ? null : held.get(l);
       if (a == s && tag == null || g.named != null && a.getBlock() == s.getBlock() && alike(a, g)) { same++; return; }
@@ -195,6 +195,7 @@ final class Build {
       if (had != null && job != null) job.held.putIfAbsent(l, had.saveWithFullMetadata(w.registryAccess()));
       w.setBlock(c, s, RAW); if (w.getBlockState(c) != s) { no(l, "it could not be set"); return; }
       if (tag != null) { BlockEntity be = BlockEntity.loadStatic(c.immutable(), s, tag, w.registryAccess()); if (be != null) { w.setBlockEntity(be); w.sendBlockUpdated(c, s, s, 3); } }
+      if (job != null && !s.isAir()) { long u = BlockPos.offset(l, Direction.DOWN); BlockState b = w.getBlockState(BlockPos.of(u)); if (b.getBlock() instanceof SpreadingSnowyDirtBlock) job.soil.putIfAbsent(u, b); }
       mine.add(l); done.add(i); was.add(a);
     }
     boolean alike(BlockState a, Want g) { for (Property<?> q : g.named) if (!a.getValue(q).equals(g.state.getValue(q))) return false; return !a.hasProperty(BlockStateProperties.PERSISTENT) || g.says(BlockStateProperties.PERSISTENT) || a.getValue(BlockStateProperties.PERSISTENT); }
@@ -240,7 +241,7 @@ final class Build {
     int n = j.at.size(); LongArrayList at = new LongArrayList(n); List<Want> v = new ArrayList<>(n); List<BlockState> now = new ArrayList<>(n); LongOpenHashSet seen = new LongOpenHashSet(); Map<BlockState, Want> known = new IdentityHashMap<>(); Long2IntOpenHashMap at2 = new Long2IntOpenHashMap();
     // a place changed several times goes back to how it was before the first
     for (int i = 0; i < n; i++) { long l = j.at.getLong(i); if (seen.add(l)) { at2.put(l, at.size()); at.add(l); v.add(known.computeIfAbsent(j.was.get(i), k -> new Want(k, null))); now.add(j.now.get(i)); } else now.set(at2.get(l), j.now.get(i)); }
-    CompletableFuture<JsonObject> g = new CompletableFuture<>(); Job was = j; g.whenComplete((o, x) -> { if (x != null) { f.completeExceptionally(x); return; } if (o.get("changed").getAsInt() == 0 && o.has("failed")) d.addLast(was); f.complete(o); }); // nothing could be done from here: it stays for another try
+    CompletableFuture<JsonObject> g = new CompletableFuture<>(); Job was = j; g.whenComplete((o, x) -> { if (x != null) { f.completeExceptionally(x); return; } if (o.get("changed").getAsInt() == 0 && o.has("failed")) d.addLast(was); else was.soil.forEach((l, b) -> { BlockPos c = BlockPos.of(l); if (was.w.isLoaded(c) && was.w.getBlockState(c).getBlock() == Blocks.DIRT && !was.w.getBlockState(c.above()).isSolidRender() && board.bars(p.getName(), was.w, c.getX(), c.getZ()) == null) was.w.setBlock(c, b, RAW); }); f.complete(o); }); // nothing could be done from here: it stays for another try
     Work k = new Work(p, j.w, at, v::get, null, j.held, null, "undo", g); k.expect = now; k.begin();
   }
   private static Job null_() { throw new No("your last work was in another dimension: go there to take it back"); }

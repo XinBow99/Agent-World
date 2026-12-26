@@ -7,6 +7,7 @@ import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
 import { photo } from './camera.mjs'
 import { Talk } from './talk.mjs'
+import { Calls, names, everyone } from './call.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -18,7 +19,7 @@ const save = (n, v) => { fs.writeFileSync(file(n + '.tmp'), JSON.stringify(v)); 
 const keys = load('agents.json', {})          // sha256(key) -> name
 const shelf = load('programs.json', {})       // name -> { title: code }
 const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nobody starts with one
-const WHEN = ['near', 'hit', 'hurt', 'air', 'said']
+const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const talk = new Talk(Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0)
@@ -32,10 +33,10 @@ const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'land']
 
 function agent(name) {
   if (!agents.has(name)) {
-    const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0 }
+    const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0, calls: new Calls() }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
-    a.body.onvoice = (who, text) => { if (!ours(who)) talk.person(who, text) }
+    a.body.onvoice = (who, text) => { if (!ours(who) && talk.person(who, text)) call(who, text) }
     a.body.onworld = () => { // where its coordinates mean nothing
       if (alive(a.run) && a.run.now?.op !== 'event') a.run.end({ error: 'you were taken to another world, so your program ended' })
       if (alive(a.reflex)) a.reflex.end()
@@ -45,6 +46,13 @@ function agent(name) {
     agents.set(name, a)
   }
   return agents.get(name)
+}
+/** @Name: whoever is named hears of it first, also when they come back later; @all is for the agents who are here */
+function call(from, text) {
+  const to = new Set()
+  for (const n of names(text)) if (everyone(n)) { for (const a of agents.values()) if (a.body.bot?.ready) to.add(a.name) } else { const k = Object.values(keys).find(m => m.toLowerCase() === n.toLowerCase()); if (k) to.add(k) }
+  to.delete(from)
+  for (const n of to) { const a = agent(n); a.calls.ring(from, text); react(a, { why: 'called', name: from, said: text }) }
 }
 const reflexOf = a => Object.hasOwn(reflexes, a.name) ? reflexes[a.name] : null
 const alive = r => r && !r.ended
@@ -77,7 +85,7 @@ const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#'
 async function one(a, op, q, run) {
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const r = await hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
-    if (op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal'].includes(q.how)) await a.body.settle()
+    if (op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal', 'past', 'state'].includes(q.how)) await a.body.settle()
     if (run && r.changed) run.blocks += r.changed
     if (run && r.failed) for (const why in r.failed) amiss(run, why, r.failed[why])
     return r
@@ -89,7 +97,9 @@ async function one(a, op, q, run) {
   }
   if (op === 'say') {
     let late = false
-    const r = talk.ask(a.name, q.text, l => { a.body.say(l); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
+    const r = talk.ask(a.name, q.text, l => { a.body.say(l); call(a.name, l.join(' ')); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
+    const here = a.body.bot?.players ?? {}, lost = names(q.text).filter(n => !everyone(n) && ![...Object.values(keys), ...Object.keys(here)].some(k => k.toLowerCase() === n.toLowerCase()))
+    if (lost.length) r.nobody = `there is nobody called ${lost.join(', ')}`
     await sleep(500); return r
   }
   if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
@@ -134,7 +144,7 @@ function report(run) {
   if (run.ended) { if (run.error !== undefined) o.error = run.error; else if (run.value !== undefined) o.returned = run.value }
   return o
 }
-const until = (run, sec) => Promise.race([run.over, sleep(Math.min(Math.max(sec, 0), 50) * 1000)])
+const until = (a, run, sec, least = 0) => Promise.race([run.over, sleep(Math.min(Math.max(sec, 0), 50) * 1000), sleep(least).then(() => a.calls.rung())])
 
 async function look(a) {
   const [me, s] = [await hands(a.name, 'info'), await hands(a.name, 'scan')]
@@ -175,27 +185,34 @@ async function act(a, q) {
     } else return { ...(reflexOf(a) ?? { none: true }), running: !!alive(a.reflex) }
     a.reflex?.end(); a.body.range = reflexOf(a)?.range ?? 7; save('reflexes.json', reflexes); return {}
   }
-  if (op === 'check') { if (a.run && !a.run.ended && q.wait) await until(a.run, +q.wait || 0); return report(a.run) }
+  if (op === 'check') { if (a.run && !a.run.ended && q.wait) await until(a, a.run, +q.wait || 0); return report(a.run) }
   if (op === 'stop') { a.reflex?.end({ error: 'stopped by you' }); a.run?.end({ error: 'stopped by you' }); return report(a.run) }
   if (op === 'leave') { a.reflex?.end(); a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
   await a.body.come()
+  if (op === 'called') { // for a script that waits while its agent does not: it takes nothing away from the next answer
+    for (const end = Date.now() + Math.min(Math.max(+(q.wait ?? 50) || 0, 0), 50) * 1000; ;) {
+      const c = a.calls.untold(3000); if (c.length || Date.now() > end) return { waiting_for_you: c.map(({ from, said }) => ({ from, said })) }
+      await sleep(500)
+    }
+  }
   if (op === 'look') return look(a)
   if (op === 'photo') {
     const n = q.n === undefined ? await one(a, 'photo', q) : +q.n
     if (!a.photos.has(n)) throw new Error('no such photo; the last 20 are kept')
     return { n, jpeg: a.photos.get(n) }
   }
-  if (op === 'listen') { if (!a.body.news(a.read)) { await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); await sleep(200) } a.last = Date.now(); return {} }
+  if (op === 'listen') { if (!a.calls.any && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (LOOKS.includes(op)) return one(a, op, q)
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
     if (q.title && code === undefined) throw new Error('no such program')
-    const run = start(a, code, q.args); await until(run, q.wait === undefined ? 25 : +q.wait || 0); return report(run)
+    const run = start(a, code, q.args); await until(a, run, q.wait === undefined ? 25 : +q.wait || 0, 1000); return report(run)
   }
   if (!HANDS.includes(op) && !BODY.includes(op) && op !== 'wait') throw new Error('no such act: ' + op)
   if (a.run && !a.run.ended) throw new Error('your program is using your hands; check or stop it')
-  const r = await calmly(a, op, op === 'wait' ? { sec: Math.min(+q.sec || 0, 50) } : q); delete r.near; return r
+  if (op === 'wait') { await Promise.race([sleep(Math.min(Math.max(+q.sec || 0, 0), 50) * 1000), a.calls.rung()]); return {} }
+  const r = await calmly(a, op, q); delete r.near; return r
 }
 
 const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 200000) { no(new Error('too big')); r.destroy() } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
@@ -226,9 +243,12 @@ const srv = http.createServer(async (req, res) => {
       if (!name) return send(401, { ok: false, error: 'unknown key; join first' })
       const a = agent(name)
       let r
+      if (q.do !== 'called') a.calls.begin()
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
-      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n }); return res.end(r.jpeg) }
-      const heard = a.body.since(a.read); a.read = a.body.told // every answer carries what was heard meanwhile
+      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': 'yes' } : {}) }); return res.end(r.jpeg) }
+      if (q.do === 'called') return send(r.ok ? 200 : 400, r)
+      const heard = a.body.since(a.read).filter(h => !a.calls.covers(h)); a.read = a.body.told // every answer carries what was heard meanwhile
+      const called = a.calls.tell(); if (called.length) r = { ok: r.ok, called, ...r } // and before all else who calls
       if (heard.length) r.heard = heard
       return send(r.ok ? 200 : 400, r)
     }

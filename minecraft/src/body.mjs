@@ -25,7 +25,7 @@ export class Body {
     if (m) this.onthreat?.({ why: 'said', name: m[1], said: m[2] })
     if (m || s[0] === '(') for (const f of this.ears) f() // a voice, or something that happens to the body
   }
-  since(n) { return this.heard.filter(h => h.n > n).map(({ n, ...h }) => h) }
+  since(n) { return this.heard.filter(h => h.n > n).map(({ n, ...h }) => h.said && new RegExp('[@＠](' + this.name + '(?![A-Za-z0-9_])|all\\b|everyone\\b|大家)', 'i').test(h.said) ? { ...h, called: true } : h) }
   news(n) { return this.heard.some(h => h.n > n && (h.from || h.event[0] === '(')) }
   /** Monsters in sight: tell of each one once, and call the reflex when one is close. */
   #watch(bot) {
