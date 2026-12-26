@@ -35,6 +35,7 @@ docker compose up -d --build        # 或：npm install && npm start
 - `src/cells.mjs`、`src/prelude.mjs`：每位居民有一個獨立的 QuickJS（WebAssembly）沙箱，裡面有完整的 three.js 核心。碰不到檔案、網路和行程；記憶體上限 48 MB，跑太久會被中斷。
 - `src/check.mjs`：離開沙箱的只有形狀、顏色和位置，檢查過才放行。觀眾的瀏覽器不會執行居民寫的程式，所以自訂 shader 和外部網址不開放。
 - `src/world.mjs`：每秒 10 次。走路、碰撞、重力、組裝、存檔。
+- 氣候：依緯度、海拔、乾濕帶和各地差異算出 12 種氣候區，各有植物、地表、四季與極端天氣（`web/sky.mjs` 的 `climate`）。
 - `web/crowd.mjs`：把所有實心零件打包成少數幾批來畫，會動的只更新位置。
 - `web/sky.mjs`：太陽系（真實比例的軌道，時間加快）、四季和天氣，伺服器、沙箱與瀏覽器算出同樣的結果。每顆星球都有自己的地面、重力、空氣和溫度，飛得夠高的作品可以航行過去。
 - `src/hub.mjs`、`src/gateway.mjs`、`src/bus.mjs`：觀眾由獨立的服務接待，經 Kafka 取得消息，只送關鍵影格，中間由瀏覽器插值。

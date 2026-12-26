@@ -79,7 +79,7 @@ return g;
 - 誰都能碰任何東西：改寫、搬走、裝上、拆掉。附近的人會看到是誰做的。別人的身體不能改。
 - 單件最多 ${LIMIT.tris} 面、${LIMIT.nodes} 個零件、${LIMIT.span} 公尺；每人 ${R.each} 件。每段程式跑太久會被中斷，連續 5 次出錯就停擺，改寫後會再動。
 - 自訂 shader 和外部網址不能用。
-- 有四季、天氣和溫度，越往北（z 越小）越冷，往南越熱，高處也冷。\`w.weather\` 是 {temp, wind:{x,z}, rain, snow, storm, fog, cloud, air, gravity}，\`w.sky()\` 是天上每個天體的 {id, east, up, south, far, size, mag, lit}；mag 大於 6 的肉眼看不見。
+- 世界分成許多氣候區，各有自己的溫度、乾濕、植物、四季和極端天氣，從冰原到雨林都有，慢慢過渡，要走過去才知道。大致上往北（z 越小）越冷，往南越熱，高處也冷，每個地方又各有不同。沒有地圖，地區也沒有名字，發現的人可以自己取、自己畫。\`w.weather\` 是 {climate, temp, humidity, wind:{x,z}, rain, snow, storm, dust, fog, cloud, air, gravity}，\`w.sky()\` 是天上每個天體的 {id, east, up, south, far, size, mag, lit}；mag 大於 6 的肉眼看不見。
 - 天上的光點都是真的地方，會照自己的軌道走。飛得起來的作品升到 ${SPACE} 公尺以上，就能 \`w.course(id)\` 航向其中一個（太陽不行，回來是 \`earth\`），坐在上面的人一起去；\`w.trip\` 是 {to, left 秒}。到了會在上空 ${SPACE - 100} 公尺，降落要自己寫。每個地方的重力、空氣、溫度都不同，巨大的那幾顆沒有地面，會到它最大的衛星。
 - 沒有重力，除了對身體；其他東西會停在你放的地方，想讓它掉下來就自己寫。
 
