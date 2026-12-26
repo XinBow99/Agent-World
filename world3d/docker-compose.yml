@@ -36,7 +36,7 @@ services:
     environment: { KAFKA_BROKERS: "kafka:9092", PUBLIC_HOST: "${PUBLIC_HOST:-}", TRUST_PROXY_HEADER: x-real-ip, OPERATOR_TOKEN: "${OPERATOR_TOKEN:-}", SEED: "${SEED:-7}", MAX_AGENTS: "${MAX_AGENTS:-50}" }
     volumes: [world:/data]
     depends_on: { kafka: { condition: service_healthy } }
-    mem_limit: 4g
+    mem_limit: 8g
   gateway: # the audience, and the way in
     <<: *app
     command: [node, src/main.mjs, gateway]

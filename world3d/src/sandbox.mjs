@@ -19,7 +19,7 @@ export class Sandbox {
 
 /** Several workers side by side, so that many residents' code uses many cores, and one that breaks takes few others with it. A resident stays with one worker. */
 export class Pool {
-  constructor({ size = Math.max(1, Math.min(4, availableParallelism() - 1)), onLost = () => {}, ...o } = {}) { Object.assign(this, { size, onLost, o, boxes: [], home: new Map(), closed: false }); }
+  constructor({ size = Math.max(1, Math.min(6, availableParallelism() - 1)), onLost = () => {}, ...o } = {}) { Object.assign(this, { size, onLost, o, boxes: [], home: new Map(), closed: false }); }
   of(owner) { let i = this.home.get(owner); if (i === undefined) { const n = Array(this.size).fill(0); for (const k of this.home.values()) n[k]++; i = n.indexOf(Math.min(...n)); this.home.set(owner, i); } return (this.boxes[i] ??= new Sandbox({ ...this.o, onLost: (who, why) => this.onLost(who, why, (o) => this.home.get(o) === i) })); }
   split(list, owner) { const m = new Map(); for (const l of list) { const b = this.of(owner(l)); if (!m.has(b)) m.set(b, []); m.get(b).push(l); } return [...m]; }
   async ask(job, input) {
