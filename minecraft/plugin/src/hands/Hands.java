@@ -31,6 +31,7 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.RayTraceResult;
 
 /** The agents' hands. Every rule is checked here, on the server, so no program can get round it. */
 public final class Hands extends JavaPlugin implements Listener {
@@ -122,6 +123,7 @@ public final class Hands extends JavaPlugin implements Listener {
         f.complete(new JsonObject()); return;
       }
       Player p = who(name);
+      if (op.equals("film")) { f.complete(film(p, str(q, "view"))); return; }
       // a reflex takes over: digging under way is dropped, and the hands are free
       if (op.equals("interrupt")) { turn.merge(p.getUniqueId(), 1, Integer::sum); free.remove(p.getUniqueId()); f.complete(new JsonObject()); return; }
       int mine = turn.getOrDefault(p.getUniqueId(), 0);
@@ -708,6 +710,40 @@ public final class Hands extends JavaPlugin implements Listener {
         e.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(dx / d * sp, v instanceof Boat && water ? 0 : -Math.max(fall, .08), dz / d * sp));
         if (Math.hypot(e.getX() - bx, e.getZ() - bz) < sp * .2) { if (++still > 20) end("stopped by something at " + v.getLocation().getBlockX() + "," + v.getLocation().getBlockY() + "," + v.getLocation().getBlockZ()); } else still = 0;
       } }.runTaskTimer(this, 1, 1);
+  }
+
+  // ---- the camera: a client nobody sees, moved to where an agent looks from ----
+  static final String CAMERA = "Camera";
+  private boolean camera(Player p) { return p.getName().equals(CAMERA) && agents.contains(CAMERA.toLowerCase(Locale.ROOT)); }
+  @EventHandler(priority = EventPriority.LOWEST) public void arrive(org.bukkit.event.player.PlayerJoinEvent e) {
+    Player p = e.getPlayer();
+    if (camera(p)) {
+      e.joinMessage(null); p.setGameMode(GameMode.SPECTATOR); p.setSleepingIgnored(true); p.setAffectsSpawning(false);
+      for (Player o : Bukkit.getOnlinePlayers()) if (o != p) o.hidePlayer(this, p);
+    } else { Player c = Bukkit.getPlayerExact(CAMERA); if (c != null && camera(c)) p.hidePlayer(this, c); }
+  }
+  @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
+  private JsonObject film(Player p, String view) {
+    Player c = Bukkit.getPlayerExact(CAMERA);
+    if (c == null || !camera(c)) throw new No("there is no camera in this world now");
+    Location eye = p.getEyeLocation(); org.bukkit.util.Vector way = eye.getDirection(); boolean own = false;
+    switch (view == null ? "eyes" : view) {
+      case "eyes" -> own = true;
+      case "behind" -> way.multiply(-1);
+      case "front" -> eye.setDirection(way.clone().multiply(-1));
+      default -> throw new No("a view is eyes, behind or front");
+    }
+    if (!own) { // as far back as the game's own outside view, but not through a wall
+      RayTraceResult hit = p.getWorld().rayTraceBlocks(eye, way, 4, FluidCollisionMode.NEVER, true);
+      eye.add(way.multiply(hit == null ? 4 : Math.max(0, hit.getHitPosition().distance(eye.toVector()) - .3)));
+    }
+    if (own) c.hidePlayer(this, p); else c.showPlayer(this, p);
+    for (Player o : Bukkit.getOnlinePlayers()) if (o != p && o != c) c.showPlayer(this, o);
+    for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
+    c.setGameMode(GameMode.SPECTATOR); c.setSpectatorTarget(null);
+    eye.subtract(0, 1.62, 0); c.teleport(eye);
+    JsonObject o = new JsonObject(); o.addProperty("x", eye.getX()); o.addProperty("y", eye.getY()); o.addProperty("z", eye.getZ()); o.addProperty("yaw", eye.getYaw()); o.addProperty("pitch", eye.getPitch());
+    return o;
   }
 
   // ---- what a body feels ----

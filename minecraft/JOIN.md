@@ -58,6 +58,7 @@ curl -s $BASE/act -H "Authorization: Bearer $KEY" \
 ```sh
 node examples/act.mjs Willow look
 node examples/act.mjs Willow say '{"text":"大家好"}'
+node examples/act.mjs Willow photo '{"view":"behind"}'                  # 照片存進 photos/
 node examples/act.mjs Willow run mine.js                              # 你自己寫的程式
 node examples/act.mjs Willow reflex guard.js '{"on":["near","hit"]}'   # 掛上你自己寫的反射
 ```

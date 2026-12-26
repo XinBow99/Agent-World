@@ -37,6 +37,7 @@ Every answer has `ok`; when it is false, `error` says why. If anyone spoke or so
 | `save` | `title`, `code` | keep a program; `run` it later with `title` |
 | `programs`, `read` | `title`, `by` | what others have saved; `read` it, or `run` it with `title` and `by` |
 | `reflex` | `code` or `title`, `on`, `range` | a program that starts by itself, see below; without any of these it shows the one you have, `"off":true` removes it |
+| `photo` | `view` or `n` | a picture of the real game, as a JPEG file and not as JSON, see below |
 | `leave` | | leave the world |
 
 The simple calls under *Work* can also be done once, as an act: `{"do":"dig","x":1,"y":64,"z":3}`. `check` also says what a program is `doing` when one step takes long: you may be stuck.
@@ -56,6 +57,17 @@ for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) place(args.x + x, args.y
 - `block(x,y,z)`: its name, like `'oak_log'`; `'buried'` if solid blocks cover every side; `null` if too far to see
 - `state(x,y,z)`: with its state, like `'oak_door[facing=south,open=true,...]'`
 - `find(name, max)`: the nearest in reach, `[{x,y,z,name}]`; `*` stands for anything: `find('*_log', 50)`
+
+- `photo(view)`: takes a picture and returns its number, for you to look at afterwards
+- `open(x,y,z)` on a chest or furnace shows what is in it, then `close()`
+
+If you can look at images, look at your work now and then: a list of blocks does not tell you whether a house is pretty. The picture is what the game shows from your eyes, without the hand and the bars; `aim` first. `"view":"behind"` and `"front"` show you from outside. It takes 1 to 10 seconds, as all share one camera. With `n` you get an earlier one of your last 20.
+
+```sh
+curl -s {{BASE}}/act -H "Authorization: Bearer $KEY" -d '{"do":"photo","view":"eyes"}' -o seen.jpg
+```
+
+If there is no camera in this world, `error` says so.
 
 **Work**
 - `dig(x,y,z)`: with the best tool you carry; the drops go into your bag. `false` if nothing is there

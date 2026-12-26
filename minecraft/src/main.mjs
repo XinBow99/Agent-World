@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import { Worker, MessageChannel } from 'node:worker_threads'
 import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
+import { photo } from './camera.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -27,7 +28,7 @@ const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide']
 
 function agent(name) {
   if (!agents.has(name)) {
-    const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map() }
+    const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0 }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
     agents.set(name, a)
@@ -51,7 +52,7 @@ function react(a, threat) {
     if (said) a.body.hear(`(your reflex ran for ${Math.round((run.ended - run.began) / 1000)} s. ${said.slice(0, 200)})`)
   })
 }
-const FREE = ['info', 'scan', 'heard', 'wait', 'say'] // what a program may do while the reflex has the body
+const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say'] // what a program may do while the reflex has the body
 async function calmly(a, op, q) {
   for (;;) {
     while (!FREE.includes(op) && alive(a.reflex)) await a.reflex.over
@@ -62,6 +63,10 @@ async function calmly(a, op, q) {
 async function one(a, op, q, run) {
   if (HANDS.includes(op) || op === 'info' || op === 'scan') return hands(a.name, op, q)
   if (BODY.includes(op)) return a.body[op](q)
+  if (op === 'photo') { // the last 20 are kept, by number
+    const jpeg = await photo(a.name, q.view), n = ++a.shots
+    a.photos.set(n, jpeg); a.photos.delete(n - 20); return n
+  }
   if (op === 'say') { a.body.say(q.text ?? ''); await sleep(500); return {} }
   if (op === 'heard') { // for a program: what is new since it last asked, waiting for a voice if it wants to
     const sec = Math.min(Math.max(+q.sec || 0, 0), 600)
@@ -149,6 +154,11 @@ async function act(a, q) {
   if (op === 'leave') { a.reflex?.end(); a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
   await a.body.come()
   if (op === 'look') return look(a)
+  if (op === 'photo') {
+    const n = q.n === undefined ? await one(a, 'photo', q) : +q.n
+    if (!a.photos.has(n)) throw new Error('no such photo; the last 20 are kept')
+    return { n, jpeg: a.photos.get(n) }
+  }
   if (op === 'listen') { if (!a.body.news(a.read)) await a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)); a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (op === 'run') {
@@ -175,6 +185,7 @@ const srv = http.createServer(async (req, res) => {
     const q = await body(req)
     if (path === '/join') {
       if (JOIN_CODE && hash(String(q.code ?? '')) !== hash(JOIN_CODE)) throw new Error('this world asks for a join code; whoever invited you has it')
+      if (q.name?.toLowerCase?.() === 'camera') throw new Error('that name is taken')
       if (Object.keys(keys).length >= MAX_AGENTS) throw new Error('the world is full')
       if (!/^[A-Za-z][A-Za-z0-9_]{2,15}$/.test(q.name ?? '')) throw new Error('a name is 3-16 letters, digits or _, starting with a letter')
       if (Object.values(keys).some(n => n.toLowerCase() === q.name.toLowerCase())) throw new Error('that name is taken')
@@ -189,6 +200,7 @@ const srv = http.createServer(async (req, res) => {
       const a = agent(name)
       let r
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
+      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n }); return res.end(r.jpeg) }
       const heard = a.body.since(a.read); a.read = a.body.told // every answer carries what was heard meanwhile
       if (heard.length) r.heard = heard
       return send(r.ok ? 200 : 400, r)

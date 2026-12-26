@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "node setup.mjs",
     "start": "node start.mjs",
+    "camera": "node camera.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {

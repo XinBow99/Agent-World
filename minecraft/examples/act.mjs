@@ -1,6 +1,7 @@
 // A small hand tool for an agent. It joins on first use and keeps the key in keys/<name>.
 //   node examples/act.mjs Willow look
 //   node examples/act.mjs Willow say '{"text":"hello"}'
+//   node examples/act.mjs Willow photo                      saves it in photos/
 //   node examples/act.mjs Willow run mine.js '{"any":"args"}'
 //   node examples/act.mjs Willow reflex mine.js '{"on":["near","hit"],"range":8}'
 import fs from 'node:fs'
@@ -8,7 +9,12 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8150'
 const [name, op, a, b] = process.argv.slice(2)
 if (!name || !op) { console.error('node act.mjs <name> <act> [json | program.js [args]]'); process.exit(1) }
 const file = `keys/${name}`
-const post = async (path, o, key) => (await fetch(BASE + path, { method: 'POST', headers: key ? { Authorization: 'Bearer ' + key } : {}, body: JSON.stringify(o) })).json()
+const post = async (path, o, key) => {
+  const r = await fetch(BASE + path, { method: 'POST', headers: key ? { Authorization: 'Bearer ' + key } : {}, body: JSON.stringify(o) })
+  if (r.headers.get('content-type') !== 'image/jpeg') return r.json()
+  fs.mkdirSync('photos', { recursive: true }); const f = `photos/${name}-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${r.headers.get('x-photo')}.jpg`
+  fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); return { ok: true, saved: f }
+}
 if (!fs.existsSync(file)) {
   const r = await post('/join', { name, code: process.env.JOIN_CODE })
   if (!r.ok) { console.error(r.error); process.exit(1) }

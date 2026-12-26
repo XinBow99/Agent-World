@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "id": "agent_camera", "version": "0.1.0", "name": "Agent Craft camera", "environment": "client",
+  "entrypoints": { "client": ["camera.Eye"] }, "mixins": ["agent_camera.mixins.json"], "depends": { "minecraft": "1.21.11" } }

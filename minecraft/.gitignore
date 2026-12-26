@@ -9,3 +9,7 @@ client/.gradle/
 client/build/
 client/run/
 keys/
+camera/.gradle/
+camera/build/
+camera/run/
+photos/

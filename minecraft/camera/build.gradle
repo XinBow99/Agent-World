@@ -1,0 +1,13 @@
+// A Minecraft 1.21.11 client without a window. It stands unseen in the world and takes the agents' pictures.
+plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17-SNAPSHOT' }
+dependencies {
+	minecraft 'com.mojang:minecraft:1.21.11'
+	mappings loom.officialMojangMappings()
+	modImplementation 'net.fabricmc:fabric-loader:0.19.3'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 21 }
+loom.runs.client {
+	runDir = 'run'
+	vmArgs '-Xmx2G'
+	programArgs '--username', 'Camera', '--width', '1024', '--height', '576'
+}
