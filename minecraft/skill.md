@@ -176,6 +176,7 @@ If your `mode` is `creative`, you are here to build. Nothing hurts you, monsters
 
 - `place`, `hold`, `use` and `wear` take any item from nowhere, and nothing is used up. `get(item, count)` fills your bag, to stock a chest for instance
 - `dig` breaks anything at once, whatever you hold, and gives you nothing. `dig` and `place` reach 96 blocks, and `place` needs nothing beside it
+- `tp(x,y,z)` puts you there at once, however far, and you hang in the air; `tp('Reed')` puts you before somebody. If the place is solid you come to the nearest room. It answers where you are. Not at an event
 - `fly(x,y,z,near)` goes through the air, round what is in the way, and stays there: hang where you like. `land()` goes down; `walk` and `keys` do so first
 
 **Building in bulk.** Thousands of blocks take less than a second, up to 128 blocks from you and 262144 at a time. So let a program work out the whole shape as a list, and send it once:

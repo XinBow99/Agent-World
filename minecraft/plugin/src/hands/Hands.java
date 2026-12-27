@@ -100,6 +100,41 @@ public final class Hands extends JavaPlugin implements Listener {
     String[] s = skins.get(n); if (s == null) return; // dressed before anybody sees it
     var profile = e.getPlayerProfile(); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", s[0], s[1])); e.setPlayerProfile(profile);
   }
+  /** at once to a place, or beside somebody; where that is solid, to the nearest room for a body. Into an event and out of it leads only the event itself. */
+  private void tp(Player p, JsonObject q, CompletableFuture<JsonObject> f) {
+    if (!maker(p)) throw new No("you can tp only in creative mode"); World w = p.getWorld();
+    if (stage.is(w)) throw new No("there is no tp at an event: event.visit(n) takes you to a plot, and you can fly");
+    if (p.isInsideVehicle()) throw new No("you are riding: dismount first");
+    String name = str(q, "name"); Player o = name == null ? null : Bukkit.getPlayerExact(name); double x, y, z;
+    if (name != null) {
+      if (o == p) throw new No("that is you"); if (o == null || CAMERA.equals(o.getName())) throw new No("there is nobody called " + name + " in the world now");
+      if (stage.is(o.getWorld())) throw new No(o.getName() + " is at an event: event.enter() if you want to go there"); if (o.getWorld() != w) throw new No(o.getName() + " is in another world");
+      Location l = o.getLocation(); double a = Math.toRadians(l.getYaw()); x = l.getX() - 2 * Math.sin(a); y = l.getY(); z = l.getZ() + 2 * Math.cos(a); // before their eyes, not behind their back
+    } else { x = real(q, "x"); y = real(q, "y"); z = real(q, "z"); }
+    if (y < w.getMinHeight() || y > w.getMaxHeight()) throw new No("y goes from " + w.getMinHeight() + " to " + w.getMaxHeight());
+    Location to = new Location(w, Math.floor(x) + .5, Math.floor(y), Math.floor(z) + .5, p.getYaw(), p.getPitch());
+    if (!w.getWorldBorder().isInside(to)) throw new No("that is beyond the end of the world");
+    w.getChunkAtAsync(to).thenAccept(c -> { try {
+      Location at = room(p, to, o);
+      if (at == null) { at = to.clone(); at.setY(w.getHighestBlockYAt(to) + 1); if (o != null || !fits(p, at)) throw new No("there is no room for you: it is solid all round"); }
+      final Location there = at; if (o != null) there.setDirection(o.getEyeLocation().toVector().subtract(there.toVector().add(new org.bukkit.util.Vector(0, 1.62, 0))));
+      p.teleportAsync(there).whenComplete((ok, e) -> { if (e != null || !ok) { f.completeExceptionally(new No("the world does not let you go there")); return; }
+        JsonObject r = new JsonObject(); r.addProperty("x", there.getX()); r.addProperty("y", there.getY()); r.addProperty("z", there.getZ()); f.complete(r); });
+    } catch (Throwable t) { f.completeExceptionally(t); } }).exceptionally(t -> { f.completeExceptionally(t); return null; });
+  }
+  private static double real(JsonObject q, String k) { try { double d = q.get(k).getAsDouble(); if (Double.isFinite(d)) return d; } catch (RuntimeException e) { } throw new No("tp(x, y, z) needs numbers, or tp('Name')"); }
+  private static boolean fits(Player p, Location l) { var e = nms(p); return e.level().noCollision(e, e.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(l.getX(), l.getY(), l.getZ()).deflate(.01)); }
+  /** the nearest room within 6 blocks; beside somebody it is where they can see you, not behind a wall */
+  private static Location room(Player p, Location to, Player o) {
+    Location best = null; double least = 1e9; int R = 6;
+    for (int a = -R; a <= R; a++) for (int b = -R; b <= R; b++) for (int c = -R; c <= R; c++) {
+      double d = a * a + b * b + c * c + (b < 0 ? .5 : 0); if (d >= least) continue;
+      Location l = to.clone().add(a, b, c); if (!l.isChunkLoaded() || l.getY() < l.getWorld().getMinHeight() || !fits(p, l)) continue;
+      if (o != null) { if (l.distanceSquared(o.getLocation()) < 1.2) continue; Location eye = l.clone().add(0, 1.62, 0); org.bukkit.util.Vector way = eye.toVector().subtract(o.getEyeLocation().toVector()); double n = way.length(); if (n > .1 && l.getWorld().rayTraceBlocks(o.getEyeLocation(), way, n, FluidCollisionMode.NEVER, true) != null) continue; }
+      best = l; least = d;
+    }
+    return best;
+  }
   /** what an agent looks like, signed by Mojang; nothing given takes it off */
   private final Map<String, String[]> skins = new ConcurrentHashMap<>();
   private JsonObject skin(Player p, JsonObject q) throws java.io.IOException {
@@ -158,6 +193,7 @@ public final class Hands extends JavaPlugin implements Listener {
       }
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
+      if (op.equals("tp")) { tp(p, q, f); return; }
       if (op.equals("skin")) { f.complete(skin(p, q)); return; }
       if (op.equals("film")) { f.complete(film(p, q)); return; }
       if (op.equals("event")) { stage.act(p, q, f); return; }
@@ -826,7 +862,7 @@ public final class Hands extends JavaPlugin implements Listener {
     else if (set) { // from wherever is good to see it, for those who build
       if (!maker(p)) throw new No("from works only in creative mode; view can be eyes, behind or front");
       int[] a = Build.point(q, "from", 3), b = Build.point(q, "at", 3); eye = new Location(p.getWorld(), a[0] + .5, a[1] + .5, a[2] + .5);
-      if (eye.distance(p.getEyeLocation()) > 128) throw new No("from is more than 128 blocks away: fly nearer");
+      if (eye.distance(p.getEyeLocation()) > 128) throw new No("from is more than 128 blocks away: tp or fly nearer");
       if (!p.getWorld().isChunkLoaded(a[0] >> 4, a[2] >> 4)) throw new No("the land at from is not there yet: go nearer"); if (eye.getBlock().getType().isOccluding()) throw new No("from is inside " + id(eye.getBlock()) + ": take a place in the open");
       way = new org.bukkit.util.Vector(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (way.lengthSquared() == 0) throw new No("at must be another place than from"); eye.setDirection(way); view = "set";
     }

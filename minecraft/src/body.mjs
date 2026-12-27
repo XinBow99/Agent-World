@@ -274,6 +274,19 @@ export class Body {
     await sleep(60) // the server hears of the last step
     return this.at()
   }
+  /** Creative mode: at once to a place or to somebody, and stay there in the air. */
+  async tp({ x, y, z, name }) {
+    const bot = this.bot
+    bot.pathfinder.setGoal(null); bot.clearControlStates()
+    const was = this.air; this.air ??= bot.entity.position.clone(); bot.entity.velocity.set(0, 0, 0)
+    let to
+    try { to = await hands(this.name, 'tp', { x, y, z, name }) } catch (e) { this.air = was; throw e }
+    await hands(this.name, 'flying', { on: true })
+    for (let i = 0; i < 60 && this.bot === bot && this.air && Math.hypot(this.air.x - to.x, this.air.y - to.y, this.air.z - to.z) > 0.1; i++) await sleep(50) // the body hears of it by another way
+    if (this.bot !== bot) throw new Error('not in the world')
+    await this.#ground(bot); this.pushed = 0
+    return this.at()
+  }
   /** stop flying: down to the ground; a fall does no harm in creative mode */
   async land() {
     const bot = this.bot, was = this.air

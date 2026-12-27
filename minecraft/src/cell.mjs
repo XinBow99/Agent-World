@@ -52,7 +52,7 @@ const calls = {
   },
   log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
 }
-const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo', 'event'])
+const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'tp', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo', 'event'])
 function call(op, a) {
   if (calls[op]) return calls[op](a)
   const r = ask(op, a[0] ?? {})
@@ -90,6 +90,7 @@ const PRELUDE = `(() => {
     sneak: on => c('sneak', { on }),
     glide: () => c('glide'),
     fly: (x, y, z, near) => c('fly', { x, y, z, near }),
+    tp: (x, y, z) => c('tp', typeof x === 'string' ? { name: x } : { x, y, z }),
     land: () => c('land'),
     get: (item, count) => c('get', { item, count }),
     build: blocks => c('build', { blocks }),

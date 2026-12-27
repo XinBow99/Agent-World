@@ -89,7 +89,7 @@ final class Build {
         Mirror mi = m == null ? Mirror.NONE : m.equals("x") ? Mirror.FRONT_BACK : Mirror.LEFT_RIGHT; Rotation ro = Rotation.values()[turn / 90]; // none, 90, 180, 270 clockwise
         int sx = r[1][0] - r[0][0], sz = r[1][2] - r[0][2]; LongArrayList at = new LongArrayList(n); List<Want> v = new ArrayList<>(n); Long2ObjectMap<CompoundTag> held = new Long2ObjectOpenHashMap<>(); BlockPos.MutableBlockPos c = new BlockPos.MutableBlockPos(); Map<BlockState, Want> known = new IdentityHashMap<>();
         for (int y = r[0][1]; y <= r[1][1]; y++) for (int z = r[0][2]; z <= r[1][2]; z++) for (int x = r[0][0]; x <= r[1][0]; x++) {
-          c.set(x, y, z); if (!near(p, x, z) || !w.isLoaded(c)) throw new No("part of it is too far to see: fly nearer");
+          c.set(x, y, z); if (!near(p, x, z) || !w.isLoaded(c)) throw new No("part of it is too far to see: tp or fly nearer");
           BlockState s = w.getBlockState(c); if (!air && s.isAir()) continue; if (barred(s.getBlock())) continue;
           int dx = x - r[0][0], dz = z - r[0][2]; if (mi == Mirror.FRONT_BACK) dx = sx - dx; if (mi == Mirror.LEFT_RIGHT) dz = sz - dz;
           int nx = turn == 90 ? sz - dz : turn == 180 ? sx - dx : turn == 270 ? dz : dx, nz = turn == 90 ? dx : turn == 180 ? sz - dz : turn == 270 ? sx - dx : dz;
@@ -183,7 +183,7 @@ final class Build {
     void put(int i) {
       long l = at.getLong(i); c.set(l); Want g = v.apply(i);
       if (c.getY() < w.getMinY() || c.getY() > w.getMaxY()) { no(l, "outside the world"); return; }
-      if (!near(p, c.getX(), c.getZ()) || !w.isLoaded(c)) { no(l, "more than " + FAR + " blocks away: fly nearer"); return; }
+      if (!near(p, c.getX(), c.getZ()) || !w.isLoaded(c)) { no(l, "more than " + FAR + " blocks away: tp or fly nearer"); return; }
       BlockState a = w.getBlockState(c), s = g.state; if (only != null && !only.test(a)) return;
       if (undoing && a.getBlock() != expect.get(i).getBlock() && !(a.getBlock() == Blocks.DIRT && expect.get(i).getBlock() instanceof SpreadingSnowyDirtBlock)) { lost++; return; }
       if (s.hasProperty(BlockStateProperties.WATERLOGGED) && !g.says(BlockStateProperties.WATERLOGGED) && a.getFluidState().isSource() && a.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) s = s.setValue(BlockStateProperties.WATERLOGGED, true);
@@ -262,7 +262,7 @@ final class Build {
   private JsonObject blocks(Player p, ServerLevel w, JsonObject q) {
     int[][] r = box(point(q, "from", 3), point(q, "to", 3)); Predicate<BlockState> only = only(Hands.str(q, "only")); JsonArray out = new JsonArray(); BlockPos.MutableBlockPos c = new BlockPos.MutableBlockPos(); Map<BlockState, String> names = new IdentityHashMap<>();
     for (int y = r[0][1]; y <= r[1][1]; y++) for (int z = r[0][2]; z <= r[1][2]; z++) for (int x = r[0][0]; x <= r[1][0]; x++) {
-      if (!near(p, x, z) || !w.isLoaded(c.set(x, y, z))) throw new No("part of it is more than " + FAR + " blocks away: fly nearer"); BlockState s = w.getBlockState(c); if (only == null ? s.isAir() : !only.test(s)) continue;
+      if (!near(p, x, z) || !w.isLoaded(c.set(x, y, z))) throw new No("part of it is more than " + FAR + " blocks away: tp or fly nearer"); BlockState s = w.getBlockState(c); if (only == null ? s.isAir() : !only.test(s)) continue;
       if (out.size() >= 30000) throw new No("more than 30000 blocks: take a smaller box, or name what you look for with only");
       JsonArray a = new JsonArray(); a.add(x); a.add(y); a.add(z); a.add(names.computeIfAbsent(s, Build::full)); out.add(a);
     }
