@@ -85,13 +85,18 @@ async function send(rgba, slim) {
   if (!value || !signature) throw Object.assign(new Error('the skin was not signed: ' + String(j.errors?.[0]?.message ?? 'no reason given').slice(0, 200)), { again: true })
   return { value, signature }
 }
+/** now and then a picture that is all right fails there, or Mojang is asked too often: a little later it goes through */
+export const WAITS = [3000, 8000]
+async function tries(rgba, slim) {
+  for (const ms of WAITS) try { return await send(rgba, slim) } catch (e) { if (!e.again) throw e; await sleep(ms) }
+  return send(rgba, slim)
+}
 /** one after the other: the site counts all of us as one */
 export function sign(rgba, slim) {
   if (OFF) throw new Error('skins cannot be changed in this world')
   if (waiting >= 5) throw new Error('too many wait for a skin; try again in a minute')
   waiting++
-  // now and then a picture that is all right fails there, and goes through the second time
-  const p = turn.then(() => send(rgba, slim).catch(e => { if (!e.again) throw e; return sleep(2000).then(() => send(rgba, slim)) })).finally(() => { waiting-- })
+  const p = turn.then(() => tries(rgba, slim)).finally(() => { waiting-- })
   turn = p.catch(() => {})
   return p
 }
