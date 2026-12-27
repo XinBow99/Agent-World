@@ -15,7 +15,9 @@ if (LEVEL_TYPE) {
   fs.writeFileSync(f, [...rest, 'level-type=minecraft\\:' + LEVEL_TYPE, ''].join('\n'))
 }
 if (process.env.GAME_MODE && !/^(survival|creative)$/.test(process.env.GAME_MODE)) { console.error('GAME_MODE is survival or creative'); process.exit(1) }
-const java = spawn('java', ['-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : [])],
+// Java 25.0.4 looks every minute for memory to give back, and now and then brings itself down over it ("master free list MT safety protocol"); an older Java does not know the word and passes over it
+const CALM = ['-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UnlockDiagnosticVMOptions', '-XX:-G1UseTimeBasedHeapSizing']
+const java = spawn('java', [...CALM, '-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : [])],
   { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
 let door, tail = ''
 java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })
