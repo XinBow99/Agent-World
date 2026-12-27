@@ -9,7 +9,7 @@ const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.onvoice = null; this.idle = () => true; this.air = null }
+  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.onvoice = null; this.idle = () => true; this.air = null; this.epoch = 0 }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
@@ -50,6 +50,8 @@ export class Body {
     this.walking?.(new Error('interrupted')); this.bot?.clearControlStates()
     await hands(this.name, 'interrupt').catch(() => {})
   }
+  /** what the body is doing ends here, for good: a program that is stopped must not leave it flying or walking on */
+  halt(reflex) { this.epoch++; if (!reflex) this.walking?.(new Error('over')) } // while a reflex moves it, only what waits behind
   /** until someone speaks, something happens to us, or the time is up */
   listen(sec) { return new Promise(ok => { const f = () => { clearTimeout(t); this.ears.delete(f); ok() }; const t = setTimeout(f, sec * 1000); this.ears.add(f) }) }
   /** come into the world, unless already there */
@@ -109,7 +111,7 @@ export class Body {
       return b
     }
     bot.pathfinder.setMovements(m)
-    bot.pathfinder.thinkTimeout = 6000
+    bot.pathfinder.thinkTimeout = +(process.env.THINK_MS || 6000)
     await this.#ground(bot)
     bot.ready = true
   }
@@ -131,25 +133,39 @@ export class Body {
     if (!n) throw new Error('walk(x, y, z) needs numbers')
     const goal = y == null ? new goals.GoalNearXZ(x, z, Math.max(near, 1)) : new goals.GoalNear(x, y, z, near)
     if (this.air) await this.land()
-    const bot = this.bot; let began = Date.now(), swum = false
+    const bot = this.bot, mine = this.epoch; let began = Date.now(), swum = false, legs = false
     if (bot.vehicle) { // the library does not always notice that a ride is over
       if ((await hands(this.name, 'info')).riding) throw new Error('you are riding: drive, or dismount first')
       bot.vehicle = null
     }
     if (bot.isSleeping) throw new Error('you are in bed: keys(["jump"], 0.2) gets you up')
+    // on a stair or a slab the feet are half a block down, in the cell below the one the way led to
+    const there = () => { const p = bot.entity.position; return goal.isEnd(p.floored()) || bot.entity.onGround && goal.isEnd(p.offset(0, 0.5, 0).floored()) }
     for (let tries = 0; ; tries++) {
+      if (this.epoch !== mine) throw new Error('over')
       try {
         if (this.#wet(bot.entity.position) && await this.#swim(bot, goal)) break
         await this.#go(bot, goal, began)
-        if (goal.isEnd(bot.entity.position.floored())) break
+        if (there()) break
         throw new Error(tries < 2 ? 'stuck: stopped short' : 'no way through')
       } catch (e) {
         if (!this.bot) throw new Error('not in the world')
         if (e.message === 'interrupted') { await this.calm; if (!this.bot) throw new Error('not in the world'); began = Date.now(); tries = -1; continue }
-        if (e.message === 'you died' || /air/.test(e.message)) throw e
+        if (/^(you died|over)$/.test(e.message) || /air/.test(e.message)) throw e
+        if (!legs && /too? long to decide/i.test(e.message)) { // a long way, or one that winds: find it the cheap way, and walk it piece by piece
+          legs = true
+          try {
+            const way = await this.#plan(bot, goal, 150000)
+            if (way) {
+              for (let i = 12; i < way.length - 1; i += 12) { if (this.epoch !== mine) throw new Error('over'); const c = way[i]; await this.#go(bot, new goals.GoalNear(c.x, c.y, c.z, 1), Date.now() - 45000) }
+              began = Date.now(); tries = -1; continue
+            }
+            e = new Error('no way there was found')
+          } catch (e2) { if (e2.message === 'interrupted') { legs = false; await this.calm; began = Date.now(); tries = -1; continue } if (/^(you died|over$|not in)/.test(e2.message)) throw e2 }
+        }
         if (!swum) { // the path finder knows no way: look for one that may lead through water
           swum = true
-          try { if (await this.#swim(bot, goal)) break } catch (e2) { if (e2.message === 'interrupted') { swum = false; await this.calm; began = Date.now(); tries = -1; continue } if (/^(you died|not in|there is a way)/.test(e2.message)) throw e2 }
+          try { if (await this.#swim(bot, goal)) break } catch (e2) { if (e2.message === 'interrupted') { swum = false; await this.calm; began = Date.now(); tries = -1; continue } if (/^(you died|over$|not in|there is a way)/.test(e2.message)) throw e2 }
         }
         if (/^stuck/.test(e.message) && tries < 3) { await this.#shove(bot, x, z, tries); if (this.bot) continue; throw new Error('not in the world') }
         const a = this.at(), by = this.#beside()
@@ -202,8 +218,12 @@ export class Body {
       const way = []; for (let c = best; c; c = c.from) way.unshift(c); return way
     }
     const drift = goal => new Promise((ok, no) => {
-      const end = e => { bot.removeListener('physicsTick', step); bot.removeListener('end', gone); e ? no(e) : ok() }, gone = () => end(new Error('not in the world'))
+      let tick = Date.now()
+      const end = e => { clearInterval(watch); bot.removeListener('physicsTick', step); bot.removeListener('end', gone); e ? no(e) : ok() }, gone = () => end(new Error('not in the world'))
+      // while the land under the body has not come, the library's clock stands still: look at our own
+      const watch = setInterval(() => { if (cut) end(cut); else if (Date.now() - tick > 15000) end(new Error('the land here does not come; leave, and come back')) }, 250)
       const step = () => {
+        tick = Date.now()
         if (cut) return end(cut)
         if (!this.air) return end(new Error('you no longer fly'))
         if (this.pushed > 5) return end(new Error('held'))
@@ -248,7 +268,7 @@ export class Body {
         if (known && !near && !there(this.air)) throw new Error('no way through the air')
       }
     } catch (e) {
-      if (/^(interrupted|you died|you were|not in)/.test(e.message)) throw e
+      if (/^(interrupted|over$|you died|you were|not in)/.test(e.message)) throw e
       const a = this.at(); throw new Error(`could not fly there (${e.message}); you are at ${a.x},${a.y},${a.z}`)
     } finally { this.walking = null }
     await sleep(60) // the server hears of the last step
@@ -345,15 +365,15 @@ export class Body {
   }
   #wet(p) { const b = this.bot.blockAt(p); return !!b && (/^(water|kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(b.name) || b.getProperties?.().waterlogged === true) }
   /** A way through water and over land, cell by cell, or null. */
-  #plan(bot, goal) {
+  async #plan(bot, goal, most = 12000) {
     const V = bot.entity.position.clone(), seen = new Map(), start = bot.entity.position.offset(0, 0.3, 0).floored()
     const cell = (x, y, z) => { // 0 closed, 1 open, 2 water
       const k = `${x},${y},${z}`; let v = seen.get(k)
-      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !b || /lava|fire|cactus|powder_snow|cobweb|berry/.test(b.name) ? 0 : this.#wet(V) ? (b.boundingBox === 'empty' ? 2 : 0) : b.boundingBox === 'empty' ? 1 : 0; seen.set(k, v) }
+      if (v === undefined) { const b = bot.blockAt(V.set(x, y, z)); v = !b || /lava|fire|cactus|powder_snow|cobweb|berry/.test(b.name) ? 0 : DOOR.test(b.name) ? 1 : this.#wet(V) ? (b.boundingBox === 'empty' ? 2 : 0) : b.boundingBox === 'empty' ? 1 : 0; seen.set(k, v) }
       return v
     }
     const fits = (x, y, z) => cell(x, y, z) && cell(x, y + 1, z)
-    const rests = (x, y, z) => fits(x, y, z) && (cell(x, y, z) === 2 || !cell(x, y - 1, z))
+    const rests = (x, y, z) => fits(x, y, z) && (cell(x, y, z) === 2 || !cell(x, y - 1, z) && !/_fence|_wall$|lava|fire|cactus|cobweb|berry/.test(bot.blockAt(V.set(x, y - 1, z))?.name ?? 'fire'))
     const heap = [], push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p } }
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; for (let i = 0; ;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[i].f <= heap[c].f) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c } } return top }
     const best = new Map(), at = (x, y, z, g, from) => {
@@ -361,7 +381,9 @@ export class Body {
       best.set(k, g); push({ x, y, z, g, from, f: g + goal.heuristic({ x, y, z }) })
     }
     at(start.x, start.y, start.z, 0, null)
-    for (let n = 0; heap.length && n < 12000; n++) {
+    const epoch = this.epoch; let since = Date.now()
+    for (let n = 0; heap.length && n < most; n++) {
+      if (n % 64 === 0 && Date.now() - since > 12) { await sleep(4); since = Date.now(); if (this.epoch !== epoch) throw new Error('over'); if (this.bot !== bot) throw new Error('not in the world') } // others live in this process too
       const c = pop(); if (best.get(`${c.x},${c.y},${c.z}`) < c.g) continue
       if (goal.isEnd(c)) { const way = []; for (let s = c; s; s = s.from) way.unshift(s); return way }
       const { x, y, z } = c, wet = cell(x, y, z) === 2, cost = wet ? cell(x, y + 1, z) === 2 ? 2.5 : 1.6 : 1
@@ -383,7 +405,7 @@ export class Body {
     try {
       let held = null
       for (let again = 0; again < 5; again++) {
-        const way = this.#plan(bot, goal)
+        const way = await this.#plan(bot, goal)
         if (!way) return false
         let under = 0, most = 0
         for (const c of way) { under = this.#wet(bot.entity.position.clone().set(c.x, c.y + 1, c.z)) ? under + 1 : 0; most = Math.max(most, under) }

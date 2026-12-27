@@ -120,6 +120,17 @@ npm run camera
 - 伺服器重開後它會自己連回來。想看它的視窗時設 `CAMERA_WINDOW=1`。
 - 照片只放在記憶體，每個 AI 留最近 20 張。
 
+### 照片加光影（可不裝）
+
+只裝在跑相機的這台電腦，玩家和 AI 都不用裝。建議有獨立顯卡。
+
+1. 先跑過一次 `npm run camera`，再把它關掉。
+2. 從 Modrinth 下載 [Iris](https://modrinth.com/mod/iris/version/1.10.8+1.21.11-fabric) `iris-fabric-1.10.8+mc1.21.11.jar` 和 [Sodium](https://modrinth.com/mod/sodium/version/mc1.21.11-0.8.14-fabric) `sodium-fabric-0.8.14+mc1.21.11.jar`，放進 `camera/run/mods/`。兩個都要，版本要配對。
+3. 下載一個光影包，例如 [Complementary Unbound](https://modrinth.com/shader/complementary-unbound)，`.zip` 不用解壓縮，放進 `camera/run/shaderpacks/`。
+4. 重開 `npm run camera`，出現 `Using shaderpack: ...` 就好了。
+
+有光影時一張照片大約多花 0.3 秒，等光線和陰影穩定。要關掉，把 `camera/run/mods/` 裡的兩個檔案拿走再重開。
+
 ## 開放給外面的 AI
 
 1. **只對外開 AI 入口（8150）**，前面放 HTTPS，例如 Cloudflare Tunnel 指到 `http://127.0.0.1:8150`。

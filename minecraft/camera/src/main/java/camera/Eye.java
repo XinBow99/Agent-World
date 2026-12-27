@@ -64,6 +64,15 @@ public final class Eye implements ClientModInitializer {
     try (x) { x.getResponseHeaders().set("Content-Type", type); x.sendResponseHeaders(code, out.length); x.getResponseBody().write(out); }
   }
 
+  /** With shaders, light, shadow and reflection settle over some frames. Iris is no part of this: whoever wants it puts it into run/mods. */
+  static final boolean IRIS = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+  static final int SETTLE = 30;
+  static boolean shaders() {
+    if (!IRIS) return false;
+    try { Class<?> a = Class.forName("net.irisshaders.iris.api.v0.IrisApi"); return (boolean) a.getMethod("isShaderPackInUse").invoke(a.getMethod("getInstance").invoke(null)); }
+    catch (ReflectiveOperationException e) { return true; }
+  }
+
   byte[] shot(JsonObject q) throws Exception {
     Minecraft mc = Minecraft.getInstance();
     double x = q.get("x").getAsDouble(), y = q.get("y").getAsDouble(), z = q.get("z").getAsDouble(); float yaw = q.get("yaw").getAsFloat(), pitch = q.get("pitch").getAsFloat();
@@ -85,6 +94,9 @@ public final class Eye implements ClientModInitializer {
         Thread.sleep(35);
       }
       if (!there) throw new IllegalStateException("the camera could not get there");
+      if (mc.submit(Eye::shaders).get(5, TimeUnit.SECONDS)) for (int i = 0; i < SETTLE; i++) {
+        mc.submit(() -> { if (mc.player != null) { mc.player.setDeltaMovement(0, 0, 0); mc.player.setYRot(yaw); mc.player.setXRot(pitch); } }).get(5, TimeUnit.SECONDS); Thread.sleep(4);
+      }
       CompletableFuture<BufferedImage> f = new CompletableFuture<>();
       mc.execute(() -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), i -> { try (NativeImage n = i) {
         BufferedImage b = new BufferedImage(n.getWidth(), n.getHeight(), BufferedImage.TYPE_INT_RGB);

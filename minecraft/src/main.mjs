@@ -79,8 +79,8 @@ function react(a, threat) {
 }
 const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
 async function calmly(a, op, q, run) {
-  for (;;) {
-    if (run?.ended) throw new Error('over')
+  for (const mine = a.body.epoch; ;) {
+    if (run?.ended || a.body.epoch !== mine) throw new Error('over')
     while (!FREE.includes(op) && alive(a.reflex)) await a.reflex.over
     try { return await one(a, op, q, a.run) } catch (e) { if (e.message !== 'interrupted') throw e; await sleep(50) }
   }
@@ -116,6 +116,9 @@ async function one(a, op, q, run) {
   throw new Error('no such act: ' + op)
 }
 
+/** what the body did before, and was told to end, has ended; two that move one body pull it both ways */
+const halt = a => a.body.halt(alive(a.reflex))
+async function still(a) { halt(a); await Promise.race([a.busy, sleep(5000)]) }
 function start(a, code, args) {
   if (alive(a.run)) throw new Error('a program of yours is still running; check or stop it')
   return a.run = launch(a, code, args, LONGEST)
@@ -126,11 +129,11 @@ function launch(a, code, args, cap) {
   const flag = new SharedArrayBuffer(4), lock = new Int32Array(flag), { port1, port2 } = new MessageChannel()
   const w = new Worker(new URL('./cell.mjs', import.meta.url), { workerData: { code, args, flag, port: port2 }, transferList: [port2], env: {}, resourceLimits: { maxOldGenerationSizeMb: 96 } })
   const run = { began: Date.now(), ended: 0, log: [], acts: 0, blocks: 0, failed: new Map(), read: a.body.told, value: undefined, error: undefined }
-  run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); if (run === a.reflex || !alive(a.reflex)) a.body.bot?.pathfinder?.setGoal(null); if (run !== a.reflex) a.last = Date.now(); ok() } })
+  run.over = new Promise(ok => { run.end = (r = {}) => { if (run.ended) return; run.ended = Date.now(); run.value = r.value; run.error = r.error; clearTimeout(run.cap); port1.close(); w.terminate(); if (run === a.reflex) a.body.walking?.(new Error('over')); else halt(a); if (run === a.reflex || !alive(a.reflex)) a.body.bot?.pathfinder?.setGoal(null); if (run !== a.reflex) a.last = Date.now(); ok() } })
   run.cap = setTimeout(() => run.end({ error: `stopped after ${cap / 60e3} minutes` }), cap)
   port1.on('message', async ({ op, a: q }) => {
     let r
-    try { run.acts++; run.now = { op, at: Date.now() }; r = { value: await (run === a.reflex ? one(a, op, q, run) : calmly(a, op, q, run)) } } catch (e) { r = { error: e.message }; if (!/^(interrupted|over$|nothing to dig|already )/.test(e.message)) amiss(run, e.message) }
+    try { run.acts++; run.now = { op, at: Date.now() }; const doing = run === a.reflex ? one(a, op, q, run) : calmly(a, op, q, run); if (run !== a.reflex && BODY.includes(op)) a.busy = doing.catch(() => {}); r = { value: await doing } } catch (e) { r = { error: e.message }; if (!/^(interrupted|over$|nothing to dig|already )/.test(e.message)) amiss(run, e.message) }
     run.now = null
     if (run.ended) return
     port1.postMessage(r); Atomics.store(lock, 0, 1); Atomics.notify(lock, 0)
@@ -167,6 +170,8 @@ async function look(a) {
   return { ...me, blocks: seen, program: a.run && !a.run.ended ? 'running' : undefined }
 }
 
+/** what was asked for and not done is said first, and is not ok */
+const short = (op, r) => { const n = r.failed && ['build', 'fill', 'copy', 'undo'].includes(op) ? Object.values(r.failed).reduce((s, k) => s + k, 0) : 0; return n ? { ok: false, error: `${n} blocks were not set, ${r.changed ?? 0} were: see failed`, ...r } : r }
 async function act(a, q) {
   a.last = Date.now()
   const op = q.do, mine = Object.hasOwn(shelf, a.name) ? shelf[a.name] : {}
@@ -212,15 +217,20 @@ async function act(a, q) {
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
     if (q.title && code === undefined) throw new Error('no such program')
+    if (!alive(a.run)) await still(a)
     const run = start(a, code, q.args); await until(a, run, q.wait === undefined ? 25 : +q.wait || 0, 1000); return report(run)
   }
   if (!HANDS.includes(op) && !BODY.includes(op) && op !== 'wait') throw new Error('no such act: ' + op)
   if (a.run && !a.run.ended) throw new Error('your program is using your hands; check or stop it')
   if (op === 'wait') { await Promise.race([sleep(Math.min(Math.max(+q.sec || 0, 0), 50) * 1000), a.calls.rung()]); return {} }
-  const r = await calmly(a, op, q); delete r.near; return r
+  if (BODY.includes(op)) await still(a)
+  const doing = calmly(a, op, q); if (BODY.includes(op)) a.busy = doing.catch(() => {})
+  try { const r = await doing; delete r.near; return short(op, r) } catch (e) { throw e.message === 'over' ? new Error('stopped: you began something else') : e }
 }
 
-const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 200000) { no(new Error('too big')); r.destroy() } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
+// 30000 blocks by name are a megabyte or two. What is too big is still read to its end: cut off in the middle, a tunnel answers for us with a page of its own.
+const BIG = 4e6
+const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 16 * BIG) r.destroy(); else if (n > BIG) { s = ''; no(new Error('too big: 4 million characters at most; send it in parts, or let a program work it out')) } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
