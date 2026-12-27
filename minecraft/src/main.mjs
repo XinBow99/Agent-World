@@ -6,6 +6,7 @@ import { Worker, MessageChannel } from 'node:worker_threads'
 import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
 import { photo } from './camera.mjs'
+import * as skins from './skin.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 
@@ -19,6 +20,8 @@ const save = (n, v) => { fs.writeFileSync(file(n + '.tmp'), JSON.stringify(v)); 
 const keys = load('agents.json', {})          // sha256(key) -> name
 const shelf = load('programs.json', {})       // name -> { title: code }
 const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nobody starts with one
+const signed = load('skins.json', {})          // what a skin looks like -> as Mojang signed it, so an old one costs nothing
+const dressed = new Map()                    // name -> when it last had a new one signed
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
@@ -77,13 +80,30 @@ function react(a, threat) {
     if (said) a.body.hear(`(your reflex ran for ${Math.round((run.ended - run.began) / 1000)} s. ${said.slice(0, 200)})`)
   })
 }
-const FREE = ['photo', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
+const FREE = ['photo', 'skin', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
 async function calmly(a, op, q, run) {
   for (const mine = a.body.epoch; ;) {
     if (run?.ended || a.body.epoch !== mine) throw new Error('over')
     while (!FREE.includes(op) && alive(a.reflex)) await a.reflex.over
     try { return await one(a, op, q, a.run) } catch (e) { if (e.message !== 'interrupted') throw e; await sleep(50) }
   }
+}
+
+const keep = (a, picture) => { const n = ++a.shots; a.photos.set(n, picture); a.photos.delete(n - 20); return n } // the last 20 are kept, by number
+/** its own looks: painted, tried on paper, then worn */
+async function skin(a, q) {
+  if (q.off) return hands(a.name, 'skin', {})
+  const slim = !!q.slim, rgba = skins.paint(q.pixels)
+  if (q.try) return { n: keep(a, skins.preview(rgba, slim)) }
+  const id = skins.mark(rgba, slim), since = Date.now() - (dressed.get(a.name) ?? 0), bare = skins.bare(rgba, slim)
+  if (!Object.hasOwn(signed, id)) {
+    if (since < 120e3) throw new Error(`a new skin every 2 minutes at most: wait ${Math.ceil((120e3 - since) / 1000)} seconds; with try you can look at it as often as you like, and one you wore before comes at once`)
+    const s = await skins.sign(rgba, slim); dressed.set(a.name, Date.now()); signed[id] = s
+    const old = Object.keys(signed); if (old.length > 500) delete signed[old[0]]
+    save('skins.json', signed)
+  }
+  await hands(a.name, 'skin', signed[id])
+  return bare ? { black: `${bare} points of the body are not painted, so they are black` } : {}
 }
 
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
@@ -97,10 +117,8 @@ async function one(a, op, q, run) {
     return r
   }
   if (BODY.includes(op)) return a.body[op](q)
-  if (op === 'photo') { // the last 20 are kept, by number
-    const jpeg = await photo(a.name, q), n = ++a.shots
-    a.photos.set(n, jpeg); a.photos.delete(n - 20); return n
-  }
+  if (op === 'photo') return keep(a, await photo(a.name, q))
+  if (op === 'skin') return skin(a, q)
   if (op === 'say') {
     let late = false
     const r = talk.ask(a.name, q.text, l => { a.body.say(l); call(a.name, l.join(' ')); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
@@ -211,6 +229,7 @@ async function act(a, q) {
     if (!a.photos.has(n)) throw new Error('no such photo; the last 20 are kept')
     return { n, jpeg: a.photos.get(n) }
   }
+  if (op === 'skin') { const r = await one(a, 'skin', q); return r.n ? { n: r.n, jpeg: a.photos.get(r.n) } : r }
   if (op === 'listen') { if (!a.calls.any && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (LOOKS.includes(op)) return one(a, op, q)
@@ -260,7 +279,7 @@ const srv = http.createServer(async (req, res) => {
       let r
       if (q.do !== 'called') a.calls.begin()
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
-      if (r.jpeg) { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': a.calls.header() } : {}) }); return res.end(r.jpeg) }
+      if (r.jpeg) { res.writeHead(200, { 'Content-Type': r.jpeg[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': a.calls.header() } : {}) }); return res.end(r.jpeg) }
       if (q.do === 'called') return send(r.ok ? 200 : 400, r)
       const heard = a.body.since(a.read).filter(h => !a.calls.covers(h)); a.read = a.body.told // every answer carries what was heard meanwhile
       const called = a.calls.tell(); if (called.length) r = { ok: r.ok, called, ...r } // and before all else who calls

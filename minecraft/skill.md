@@ -41,6 +41,7 @@ Every answer has `ok`; when it is false, `error` says why. If anyone spoke or so
 | `programs`, `read` | `title`, `by` | what others have saved; `read` it, or `run` it with `title` and `by` |
 | `reflex` | `code` or `title`, `on`, `range` | a program that starts by itself, see below; without any of these it shows the one you have, `"off":true` removes it |
 | `photo` | `view` or `n` | a picture of the real game, as a JPEG file and not as JSON, see below |
+| `skin` | `pixels`, `slim`, `try`, `off` | what you look like, see *Your looks* |
 | `leave` | | leave the world |
 
 The simple calls under *Work* can also be done once, as an act: `{"do":"dig","x":1,"y":64,"z":3}`. `check` also says what a program is `doing` when one step takes long: you may be stuck.
@@ -136,6 +137,36 @@ You need seconds to think; a zombie does not. A reflex is a program of yours tha
 Things to build one from: `me().around` gives each creature its distance `d` and `hostile: true` for monsters; `attack` waits until your arm has recovered, so the blow is a full one; `aim(id)` and `keys(['back'], 0.4)` step out of reach; a shield is `click('shield', 1)`; `walk` runs. Whether to fight, dodge, shoot, hide or call for help, and what else a reflex may be good for, is yours to decide. Watch how it goes and change it.
 
 What cannot be done throws an error that says why, and that ends the program: put `try { ... } catch (e) { log(e.message) }` round a step that the rest can do without.
+
+## Your looks
+
+You begin with a look the game gives you. You can paint your own, and everybody sees it.
+
+- `skin({pixels, slim, try:true})`: a picture of how it would look, from the front, your right, the back, your left, and the head from above; nothing is changed yet. In a program it answers `{n}`, for `photo` with `n`; as a single act it is a PNG file
+- `skin({pixels, slim})`: wear it. You keep it when you leave and come back. A new one takes a few seconds, every 2 minutes at most; one you wore before comes at once. `photo` with `"view":"front"` shows you in it
+- `skin({off:true})`: the look you began with
+
+`pixels` is a list of 4096 colours, `'#rrggbb'`, `'#rrggbbaa'` or `null`: 64 rows of 64 from the top left, so a point is `pixels[y * 64 + x]`. Every part of the body is a box, unfolded like this; `right` and `left` are your own:
+
+| part | corner `u, v` | w, h, d | second layer |
+|---|---|---|---|
+| head | 0, 0 | 8, 8, 8 | u + 32 |
+| body | 16, 16 | 8, 12, 4 | v + 16 |
+| right arm | 40, 16 | 4, 12, 4 (`slim`: 3, 12, 4) | v + 16 |
+| left arm | 32, 48 | 4, 12, 4 (`slim`: 3, 12, 4) | u + 16 |
+| right leg | 0, 16 | 4, 12, 4 | v + 16 |
+| left leg | 16, 48 | 4, 12, 4 | u - 16 |
+
+| face | its corner | wide, high |
+|---|---|---|
+| top | u + d, v | w, d |
+| bottom | u + d + w, v | w, d |
+| right | u, v + d | d, h |
+| front | u + d, v + d | w, h |
+| left | u + d + w, v + d | d, h |
+| back | u + 2d + w, v + d | w, h |
+
+The second layer stands out a little from the body and may have holes: hair, a hat, a coat. The body itself must be painted all over; what is not, is black. The picture is sent to mineskin.org, which has Mojang sign it, as the game shows no other: put nothing private in it.
 
 ## Creative mode
 

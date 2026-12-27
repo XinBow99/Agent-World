@@ -78,7 +78,7 @@ public final class Eye implements ClientModInitializer {
     double x = q.get("x").getAsDouble(), y = q.get("y").getAsDouble(), z = q.get("z").getAsDouble(); float yaw = q.get("yaw").getAsFloat(), pitch = q.get("pitch").getAsFloat();
     mc.submit(() -> mc.options.framerateLimit().set(BUSY)).get(5, TimeUnit.SECONDS);
     try {
-      long end = System.currentTimeMillis() + 12000; int good = 0; boolean there = false;
+      long end = System.currentTimeMillis() + 12000, dressed = end - 9000; int good = 0; boolean there = false;
       while (good < 4 && System.currentTimeMillis() < end) {
         int now = mc.submit(() -> {
           if (mc.level == null || mc.player == null) return 0;
@@ -88,6 +88,8 @@ public final class Eye implements ClientModInitializer {
           mc.player.setDeltaMovement(0, 0, 0); mc.player.setYRot(yaw); mc.player.setXRot(pitch); mc.player.yRotO = yaw; mc.player.xRotO = pitch;
           int cx = (int) Math.floor(x) >> 4, cz = (int) Math.floor(z) >> 4;
           for (int i = -SEEN; i <= SEEN; i++) for (int j = -SEEN; j <= SEEN; j++) if (mc.level.getChunkSource().getChunk(cx + i, cz + j, ChunkStatus.FULL, false) == null) return 1;
+          // a skin just put on is still on its way: without it the picture shows somebody else
+          if (System.currentTimeMillis() < dressed) for (var p : mc.level.players()) if (p != mc.player && !p.getGameProfile().properties().get("textures").isEmpty() && !mc.getSkinManager().get(p.getGameProfile()).isDone()) return 1;
           return mc.levelRenderer.hasRenderedAllSections() ? 2 : 1;
         }).get(5, TimeUnit.SECONDS);
         there |= now > 0; good = now == 2 ? good + 1 : 0;

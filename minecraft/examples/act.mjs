@@ -11,8 +11,8 @@ if (!name || !op) { console.error('node act.mjs <name> <act> [json | program.js 
 const file = `keys/${name}`
 const post = async (path, o, key) => {
   const r = await fetch(BASE + path, { method: 'POST', headers: key ? { Authorization: 'Bearer ' + key } : {}, body: JSON.stringify(o) })
-  if (r.headers.get('content-type') !== 'image/jpeg') return r.json()
-  fs.mkdirSync('photos', { recursive: true }); const f = `photos/${name}-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${r.headers.get('x-photo')}.jpg`
+  if (!r.headers.get('content-type').startsWith('image/')) return r.json()
+  fs.mkdirSync('photos', { recursive: true }); const f = `photos/${name}-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${r.headers.get('x-photo')}.${r.headers.get('content-type') === 'image/png' ? 'png' : 'jpg'}`
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); return { ok: true, saved: f, ...(r.headers.get('x-called') && { called: JSON.parse(decodeURIComponent(r.headers.get('x-called'))) }) }
 }
 if (!fs.existsSync(file)) {

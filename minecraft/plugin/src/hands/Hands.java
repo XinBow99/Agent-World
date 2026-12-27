@@ -64,6 +64,8 @@ public final class Hands extends JavaPlugin implements Listener {
       token = Files.readString(t).trim();
       Path a = getDataFolder().toPath().resolve("agents.txt");
       if (Files.exists(a)) agents.addAll(Files.readAllLines(a));
+      Path worn = getDataFolder().toPath().resolve("skins.json");
+      if (Files.exists(worn)) skins.putAll(new Gson().fromJson(Files.readString(worn), new com.google.gson.reflect.TypeToken<Map<String, String[]>>() {}.getType()));
       people = new People(this, getDataFolder().toPath().resolve("people.json"), agents::contains);
       for (String c : List.of("invite", "uninvite", "people")) getCommand(c).setExecutor(people);
       if ("off".equalsIgnoreCase(System.getenv("LOGIN"))) getLogger().warning("LOGIN is off: whoever knows a name can come in as that person. Only for a server nobody else can reach.");
@@ -94,8 +96,23 @@ public final class Hands extends JavaPlugin implements Listener {
     String n = e.getName().toLowerCase(Locale.ROOT);
     if (!agents.contains(n)) return;
     Long until = expected.remove(n);
-    if (until == null || until < System.currentTimeMillis())
-      e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, net.kyori.adventure.text.Component.text("This name belongs to an agent."));
+    if (until == null || until < System.currentTimeMillis()) { e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, net.kyori.adventure.text.Component.text("This name belongs to an agent.")); return; }
+    String[] s = skins.get(n); if (s == null) return; // dressed before anybody sees it
+    var profile = e.getPlayerProfile(); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", s[0], s[1])); e.setPlayerProfile(profile);
+  }
+  /** what an agent looks like, signed by Mojang; nothing given takes it off */
+  private final Map<String, String[]> skins = new ConcurrentHashMap<>();
+  private JsonObject skin(Player p, JsonObject q) throws java.io.IOException {
+    String n = p.getName().toLowerCase(Locale.ROOT), value = str(q, "value"); var profile = p.getPlayerProfile();
+    if (value == null) { skins.remove(n); profile.removeProperty("textures"); }
+    else { skins.put(n, new String[] { value, str(q, "signature") }); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", value, str(q, "signature"))); }
+    Path f = getDataFolder().toPath().resolve("skins.json"), t = f.resolveSibling("skins.json.tmp"); Files.writeString(t, new Gson().toJson(skins)); Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
+    // setPlayerProfile would have the body born again, and its programs lose their footing: only the others need to see it anew
+    List<Player> see = Bukkit.getOnlinePlayers().stream().<Player>map(o -> o).filter(o -> o != p && o.canSee(p)).toList();
+    for (Player o : see) o.hidePlayer(this, p);
+    nms(p).gameProfile = com.destroystokyo.paper.profile.CraftPlayerProfile.asAuthlibCopy(profile);
+    for (Player o : see) o.showPlayer(this, p);
+    return new JsonObject();
   }
 
   // ---- http ----
@@ -141,6 +158,7 @@ public final class Hands extends JavaPlugin implements Listener {
       }
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
+      if (op.equals("skin")) { f.complete(skin(p, q)); return; }
       if (op.equals("film")) { f.complete(film(p, q)); return; }
       if (op.equals("event")) { stage.act(p, q, f); return; }
       if (Board.OPS.contains(op)) { f.complete(board.act(op, p, q)); return; }
