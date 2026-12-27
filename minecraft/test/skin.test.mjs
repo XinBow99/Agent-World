@@ -38,6 +38,15 @@ test('signing: waits for the job, sends the picture and the key, and tells neith
   globalThis.fetch = async () => { throw new Error('getaddrinfo with not-a-real-key') }
   await assert.rejects(s.sign(px, false), e => /does not answer/.test(e.message) && !/key/.test(e.message))
 })
+test('a picture that fails there once is sent again, one that is refused is not', async t => {
+  const real = globalThis.fetch; t.after(() => { globalThis.fetch = real }); let sent = 0, answers
+  globalThis.fetch = async (url, o) => { if (o.method === 'POST') sent++; const [status, j] = answers.shift(); return { status, ok: status < 300, json: async () => j } }
+  const job = [202, { success: true, job: { id: 'j', status: 'processing' } }], lost = [200, { success: false, job: { id: 'j', status: 'failed' }, errors: [{ message: 'Could not retrieve skin data' }] }], done = [200, { success: true, job: { id: 'j', status: 'completed' }, skin: { texture: { data: { value: 'V', signature: 'S' } } } }]
+  const px = s.paint(all('#654321'))
+  answers = [job, lost, job, done]; assert.deepEqual(await s.sign(px, false), { value: 'V', signature: 'S' }); assert.equal(sent, 2)
+  answers = [job, lost, job, lost]; await assert.rejects(s.sign(px, false), /Could not retrieve/); assert.equal(sent, 4)
+  answers = [[400, { success: false, errors: [{ message: 'bad image' }] }]]; await assert.rejects(s.sign(px, false), /bad image/); assert.equal(sent, 5)
+})
 test('two looks are told apart by the picture and by the arms', () => {
   const a = s.paint(all('#123456')), b = s.paint(all('#123457'))
   assert.equal(s.mark(a, false), s.mark(s.paint(all('#123456')), false)); assert.notEqual(s.mark(a, false), s.mark(b, false)); assert.notEqual(s.mark(a, false), s.mark(a, true))

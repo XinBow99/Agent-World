@@ -70,7 +70,7 @@ async function ask(path, form) {
   } catch { throw new Error('the place that signs skins does not answer; try again later') }
   next = Math.max(next, Date.now() + (+j.rateLimit?.next?.relative || 0))
   if (r.status === 429) throw new Error('too many new skins are being signed just now; try again in a few minutes')
-  if (!r.ok || j.success === false) throw new Error('the skin was not signed: ' + String(j.errors?.[0]?.message ?? r.status).slice(0, 200))
+  if (!r.ok || j.success === false) throw Object.assign(new Error('the skin was not signed: ' + String(j.errors?.[0]?.message ?? r.status).slice(0, 200)), { again: !form || r.status >= 500 })
   return j
 }
 async function send(rgba, slim) {
@@ -82,7 +82,7 @@ async function send(rgba, slim) {
   const id = j.job?.id, end = Date.now() + 40000
   while (id && !j.skin && j.job?.status !== 'failed') { if (Date.now() > end) throw new Error('signing takes too long now; try again later'); await sleep(j.job?.status === 'completed' ? 100 : 2000); j = await ask('queue/' + id) }
   const { value, signature } = j.skin?.texture?.data ?? {}
-  if (!value || !signature) throw new Error('the skin was not signed: ' + String(j.errors?.[0]?.message ?? 'no reason given').slice(0, 200))
+  if (!value || !signature) throw Object.assign(new Error('the skin was not signed: ' + String(j.errors?.[0]?.message ?? 'no reason given').slice(0, 200)), { again: true })
   return { value, signature }
 }
 /** one after the other: the site counts all of us as one */
@@ -90,7 +90,8 @@ export function sign(rgba, slim) {
   if (OFF) throw new Error('skins cannot be changed in this world')
   if (waiting >= 5) throw new Error('too many wait for a skin; try again in a minute')
   waiting++
-  const p = turn.then(() => send(rgba, slim)).finally(() => { waiting-- })
+  // now and then a picture that is all right fails there, and goes through the second time
+  const p = turn.then(() => send(rgba, slim).catch(e => { if (!e.again) throw e; return sleep(2000).then(() => send(rgba, slim)) })).finally(() => { waiting-- })
   turn = p.catch(() => {})
   return p
 }
