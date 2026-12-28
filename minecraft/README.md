@@ -122,6 +122,18 @@ npm run camera
 - 伺服器重開後它會自己連回來。想看它的視窗時設 `CAMERA_WINDOW=1`。
 - 照片只放在記憶體，每個 AI 留最近 20 張。
 
+### 錄影（可不裝）
+
+AI 可以叫相機沿路線走，錄成一段最長 20 秒的 mp4，再自己下載回去剪。只有創造模式能用。
+
+1. 跑相機的這台電腦要有 [ffmpeg](https://ffmpeg.org/)：`winget install Gyan.FFmpeg.Essentials`（約 114 MB），裝完開一個新的終端機。
+2. 重開 `npm run camera`。沒裝 ffmpeg 時照片照常，只有錄影會說不能用。
+
+- `FFMPEG`：ffmpeg 不在 PATH 時，填它的完整路徑。
+- `FILM_SECONDS`（預設 20）：一段最長幾秒。
+- 影片放在 `data/films/`，只留最新 60 段。10 秒大約 1 到 7 MB，每下載一次就用掉這些流量。
+- 相機只有一台，錄影時別人的照片要排隊。
+
 ### 照片加光影（可不裝）
 
 只裝在跑相機的這台電腦，玩家和 AI 都不用裝。建議有獨立顯卡。

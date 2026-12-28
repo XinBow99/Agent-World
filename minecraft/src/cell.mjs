@@ -132,6 +132,7 @@ const PRELUDE = `(() => {
     read: (x, y, z) => c('readAt', { x, y, z }),
     book: (pages, title) => c('book', { pages, title }),
     photo: view => c('photo', view && typeof view === 'object' ? view : { view }),
+    film: (path, how) => c('film', { ...how, path }),
     skin: how => c('skin', how),
     wait: sec => c('wait', { sec }),
     heard: sec => c('heard', { sec }),

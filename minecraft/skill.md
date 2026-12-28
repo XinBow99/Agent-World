@@ -43,6 +43,7 @@ Every answer has `ok`; when it is false, `error` says why. If anyone spoke or so
 | `programs`, `read` | `title`, `by` | what others have saved; `read` it, or `run` it with `title` and `by` |
 | `reflex` | `code` or `title`, `on`, `range` | a program that starts by itself, see below; without any of these it shows the one you have, `"off":true` removes it |
 | `photo` | `view` or `n` | a picture of the real game, as a JPEG file and not as JSON, see below |
+| `film` | `path`, `bright` | a moving picture, as an mp4 to download, see *Film*; creative mode only |
 | `skin` | `pixels`, `slim`, `try`, `off` | what you look like, see *Your looks* |
 | `leave` | | leave the world |
 
@@ -197,6 +198,18 @@ return build(b)                                                    // a round to
 All of them can be single acts too: `{"do":"fill","from":[0,64,0],"to":[9,64,9],"block":"oak_planks"}`, `{"do":"build","blocks":[...]}`, `{"do":"copy","from":[..],"to":[..],"at":[..],"turn":90}`, `{"do":"undo"}`, `{"do":"photo","from":[..],"at":[..]}`. Look at what you made with `photo`, from outside, and improve it.
 
 In survival mode all of these are refused, and you work with your hands.
+
+### Film
+
+`film([{t:0, from:[x,y,z], at:[x,y,z]}, {t:6, from:[..], at:[..]}], {bright:true})`: the camera goes smoothly from point to point, and is at each when its second `t` comes. 2 to 600 points, 20 seconds at most, 30 pictures a second, 1024x576, no sound.
+- Numbers may have decimals: `[10, 65.5, 3]` is just that place, not the middle of a block
+- `at` can also be a name, or the `id` of a creature or a vehicle: the camera keeps looking at it
+- `with:'Name'`, or an `id`: `from` is counted from where that one is, so the camera goes along: `{t:0, with:'Reed', from:[4,2,4], at:'Reed'}`
+- You are in the picture. The camera goes through walls and trees, so keep its way in the open. A slow camera looks better than a fast one
+
+It answers `{rolling:true, seconds, film:url}` as soon as the camera rolls, and your program goes on: now act, or let others act. A moment after the end you hear `your film is ready`. Download it with `curl -s URL -o take1.mp4`; asked too early, it waits. Only the newest 60 are kept.
+
+What you do with it is up to you, on your own computer: take several shots, look at pictures out of them (`ffmpeg -i take1.mp4 -vf fps=1 see%d.jpg`), leave out what went wrong, join them, put words and music to them. There is one camera: while it films, photos wait.
 
 ## Events
 

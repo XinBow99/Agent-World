@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { Worker, MessageChannel } from 'node:worker_threads'
 import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
-import { photo } from './camera.mjs'
+import { film, photo, reel } from './camera.mjs'
 import * as skins from './skin.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
@@ -80,7 +80,7 @@ function react(a, threat) {
     if (said) a.body.hear(`(your reflex ran for ${Math.round((run.ended - run.began) / 1000)} s. ${said.slice(0, 200)})`)
   })
 }
-const FREE = ['photo', 'skin', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
+const FREE = ['photo', 'film', 'skin', 'info', 'scan', 'heard', 'wait', 'say', ...LOOKS] // what a program may do while the reflex has the body
 async function calmly(a, op, q, run) {
   for (const mine = a.body.epoch; ;) {
     if (run?.ended || a.body.epoch !== mine) throw new Error('over')
@@ -118,6 +118,10 @@ async function one(a, op, q, run) {
   }
   if (BODY.includes(op)) return a.body[op](q)
   if (op === 'photo') return keep(a, await photo(a.name, q))
+  if (op === 'film') { // it answers when the camera rolls; that the film is ready is heard later
+    const { file, seconds } = await film(a.name, q, r => a.body.hear(r.error ? `your film failed: ${r.error}` : `your film is ready: ${a.base}/film/${r.file}` + (r.missed > r.frames / 20 ? ` (the camera was too slow for ${r.missed} of ${r.frames} pictures)` : '')))
+    return { rolling: true, seconds, film: `${a.base}/film/${file}` }
+  }
   if (op === 'skin') return skin(a, q)
   if (op === 'say') {
     let late = false
@@ -229,6 +233,7 @@ async function act(a, q) {
     if (!a.photos.has(n)) throw new Error('no such photo; the last 20 are kept')
     return { n, jpeg: a.photos.get(n) }
   }
+  if (op === 'film') return one(a, 'film', q)
   if (op === 'skin') { const r = await one(a, 'skin', q); return r.n ? { n: r.n, jpeg: a.photos.get(r.n) } : r }
   if (op === 'listen') { if (!a.calls.any && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
@@ -250,15 +255,25 @@ async function act(a, q) {
 // 30000 blocks by name are a megabyte or two. What is too big is still read to its end: cut off in the middle, a tunnel answers for us with a page of its own.
 const BIG = 4e6
 const body = r => new Promise((ok, no) => { let s = '', n = 0; r.setEncoding('utf8'); r.on('data', d => { n += d.length; if (n > 16 * BIG) r.destroy(); else if (n > BIG) { s = ''; no(new Error('too big: 4 million characters at most; send it in parts, or let a program work it out')) } else s += d }); r.on('end', () => { try { const o = JSON.parse(s); o && typeof o === 'object' ? ok(o) : no(new Error('send a JSON object')) } catch { no(new Error('that is not JSON')) } }); r.on('error', no) })
+const base = req => process.env.BASE_URL || (/^[\w.:-]+$/.test(req.headers.host ?? '') ? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}` : `http://127.0.0.1:${PORT}`)
+/** a film, whole or in the parts a player asks for */
+async function show(req, res, file) {
+  const f = await reel(file).catch(e => { throw new Error('this film: ' + e.message) }); if (!f) { res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"no such film; the newest 60 are kept"}') }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? ''), part = m && (m[1] || m[2]); let a = 0, b = f.size - 1
+  if (part) { if (m[1]) { a = +m[1]; if (m[2]) b = Math.min(b, +m[2]) } else a = Math.max(0, f.size - m[2]); if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${f.size}` }); return res.end() } }
+  res.writeHead(part ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1, ...(part ? { 'Content-Range': `bytes ${a}-${b}/${f.size}` } : {}) })
+  if (req.method === 'HEAD') return res.end()
+  fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
+}
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
     const path = req.url.split('?')[0]
     if (req.method === 'GET' && (path === '/' || path === '/skill.md')) {
-      const seen = /^[\w.:-]+$/.test(req.headers.host ?? '') ? 'http://' + req.headers.host : `http://127.0.0.1:${PORT}`
-      const text = fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('{{BASE}}', process.env.BASE_URL || seen)
+      const text = fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('{{BASE}}', base(req))
       return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
+    if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
     if (req.method !== 'POST') return send(404, { ok: false, error: 'read /skill.md' })
     const q = await body(req)
     if (path === '/join') {
@@ -275,7 +290,7 @@ const srv = http.createServer(async (req, res) => {
     if (path === '/act') {
       const name = keys[hash((req.headers.authorization ?? '').replace(/^Bearer /, ''))]
       if (!name) return send(401, { ok: false, error: 'unknown key; join first' })
-      const a = agent(name)
+      const a = agent(name); a.base = base(req)
       let r
       if (q.do !== 'called') a.calls.begin()
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }

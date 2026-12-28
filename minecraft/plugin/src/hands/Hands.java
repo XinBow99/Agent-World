@@ -196,6 +196,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (op.equals("tp")) { tp(p, q, f); return; }
       if (op.equals("skin")) { f.complete(skin(p, q)); return; }
       if (op.equals("film")) { f.complete(film(p, q)); return; }
+      if (op.equals("roll")) { f.complete(roll(p, q)); return; }
       if (op.equals("event")) { stage.act(p, q, f); return; }
       if (Board.OPS.contains(op)) { f.complete(board.act(op, p, q)); return; }
       if (Build.OPS.contains(op)) { build.start(op, p, q, f); return; }
@@ -877,6 +878,9 @@ public final class Hands extends JavaPlugin implements Listener {
       RayTraceResult hit = p.getWorld().rayTraceBlocks(eye, way, 4, FluidCollisionMode.NEVER, true);
       eye.add(way.multiply(hit == null ? 4 : Math.max(0, hit.getHitPosition().distance(eye.toVector()) - .3)));
     }
+    return stand(c, p, eye, own, plot, q);
+  }
+  private JsonObject stand(Player c, Player p, Location eye, boolean own, boolean plot, JsonObject q) {
     if (own) c.hidePlayer(this, p); else c.showPlayer(this, p);
     for (Player o : Bukkit.getOnlinePlayers()) if (o != c) { if (plot) c.hidePlayer(this, o); else if (o != p) c.showPlayer(this, o); }
     for (var t : List.of(org.bukkit.potion.PotionEffectType.NIGHT_VISION, org.bukkit.potion.PotionEffectType.BLINDNESS, org.bukkit.potion.PotionEffectType.DARKNESS)) { c.removePotionEffect(t); var had = p.getPotionEffect(t); if (had != null) c.addPotionEffect(had); }
@@ -885,6 +889,32 @@ public final class Hands extends JavaPlugin implements Listener {
     hurry(); c.setSendViewDistance(stage.is(p.getWorld()) ? 6 : -1); eye.subtract(0, 1.62, 0); c.teleport(eye);
     JsonObject o = new JsonObject(); o.addProperty("x", eye.getX()); o.addProperty("y", eye.getY()); o.addProperty("z", eye.getZ()); o.addProperty("yaw", eye.getYaw()); o.addProperty("pitch", eye.getPitch());
     return o;
+  }
+
+  /** A film goes along points: each is a place in the world, or one counted from somebody, and looks at a place or at somebody. The camera finds its way alone; here it is seen to that it may go there. */
+  private JsonObject roll(Player p, JsonObject q) {
+    if (!maker(p)) throw new No("film works only in creative mode");
+    Player c = Bukkit.getPlayerExact(CAMERA); if (c == null || !camera(c)) throw new No("there is no camera in this world now");
+    JsonObject who = new JsonObject(); Location first = null; org.bukkit.util.Vector me = p.getEyeLocation().toVector();
+    for (JsonElement e : q.getAsJsonArray("path")) {
+      JsonObject o = e.getAsJsonObject(); org.bukkit.util.Vector from = spot(o.get("from")), at;
+      if (o.has("with")) from.add(whom(p, o.get("with"), who));
+      at = o.get("at").isJsonArray() ? spot(o.get("at")) : whom(p, o.get("at"), who).add(new org.bukkit.util.Vector(0, 1.2, 0));
+      if (from.distance(me) > 128) throw new No("a point of the path is more than 128 blocks away from you: tp or fly nearer");
+      if (first == null) {
+        first = from.toLocation(p.getWorld()); if (!first.isChunkLoaded()) throw new No("the land where the film begins is not there yet: go nearer");
+        if (first.getBlock().getType().isOccluding()) throw new No("the film begins inside " + id(first.getBlock()) + ": begin in the open");
+        at.subtract(from); if (at.lengthSquared() > 0) first.setDirection(at);
+      }
+    }
+    JsonObject o = stand(c, p, first, false, false, q); o.add("who", who); return o;
+  }
+  private static org.bukkit.util.Vector spot(JsonElement e) { JsonArray a = e.getAsJsonArray(); return new org.bukkit.util.Vector(a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble()); }
+  private org.bukkit.util.Vector whom(Player p, JsonElement e, JsonObject who) {
+    String k = e.getAsString(); if (who.has(k)) return spot(who.get(k)); Entity f = null;
+    if (e.getAsJsonPrimitive().isNumber()) { for (Entity x : p.getWorld().getEntities()) if (x.getEntityId() == e.getAsInt()) f = x; } else f = Bukkit.getPlayerExact(k);
+    if (f == null || f.getWorld() != p.getWorld() || f instanceof Player x && camera(x)) throw new No("there is no " + k + " in this world now");
+    JsonArray a = new JsonArray(); a.add(f.getX()); a.add(f.getY()); a.add(f.getZ()); who.add(k, a); return spot(a);
   }
 
   // ---- what a body feels ----
