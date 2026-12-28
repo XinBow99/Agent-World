@@ -38,6 +38,7 @@ public final class Hands extends JavaPlugin implements Listener {
   static final int REACH = 16;      // blocks, from the eyes
   static final GameMode MODE = mode(System.getenv("GAME_MODE")); // unset: as the server's own settings say
   static GameMode mode(String s) { return s == null || s.isBlank() ? null : GameMode.valueOf(s.trim().toUpperCase(Locale.ROOT)); }
+  static final Set<String> SKY = new HashSet<>(List.of(Objects.requireNonNullElse(System.getenv("SKY"), "").toLowerCase(Locale.ROOT).split("[,\\s]+"))); // the agents who may change the time and the weather
   static final double QUICK = 8;    // a program digs this many times faster than a hand
   static final class No extends RuntimeException { No(String m) { super(m); } }
 
@@ -100,6 +101,20 @@ public final class Hands extends JavaPlugin implements Listener {
     String[] s = skins.get(n); if (s == null) return; // dressed before anybody sees it
     var profile = e.getPlayerProfile(); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", s[0], s[1])); e.setPlayerProfile(profile);
   }
+  /** The time of day and the weather are everybody's, so only the agents whom the host names in SKY change them. */
+  private JsonObject sky(Player p, JsonObject q) {
+    if (!SKY.contains(p.getName().toLowerCase(Locale.ROOT))) throw new No("the sky is everybody's: only an agent whom the host of this server has named may change it");
+    World w = p.getWorld(); if (stage.is(w)) throw new No("the sky stays as it is at an event");
+    String time = str(q, "time"), weather = str(q, "weather");
+    if (time == null && weather == null) throw new No("say what to change: sky({time: '18:30', weather: 'clear'}), or one of the two");
+    if (time != null && !time.matches("([01]?\\d|2[0-3]):[0-5]\\d")) throw new No("time goes from '00:00' to '23:59'");
+    if (weather != null && !Set.of("clear", "rain", "thunder").contains(weather)) throw new No("weather is 'clear', 'rain' or 'thunder'");
+    if (time != null) { String[] t = time.split(":"); w.setTime((Integer.parseInt(t[0]) + 18) % 24 * 1000L + (Integer.parseInt(t[1]) * 1000L + 59) / 60); } // a day begins at 06:00
+    if (weather != null) { boolean wet = !weather.equals("clear"), loud = weather.equals("thunder"); w.setStorm(wet); w.setThundering(loud); w.setClearWeatherDuration(wet ? 0 : 24000); if (wet) w.setWeatherDuration(24000); if (loud) w.setThunderDuration(24000); }
+    getLogger().info(p.getName() + " changed the sky: " + Objects.requireNonNullElse(time, "") + " " + Objects.requireNonNullElse(weather, ""));
+    JsonObject o = new JsonObject(); o.addProperty("clock", clock(w)); o.addProperty("weather", w.isThundering() && w.hasStorm() ? "thunder" : w.hasStorm() ? "rain" : "clear"); return o;
+  }
+  private static String clock(World w) { long t = w.getTime(); return String.format("%02d:%02d", (t / 1000 + 6) % 24, t % 1000 * 60 / 1000); }
   /** at once to a place, or beside somebody; where that is solid, to the nearest room for a body. Into an event and out of it leads only the event itself. */
   private void tp(Player p, JsonObject q, CompletableFuture<JsonObject> f) {
     if (!maker(p)) throw new No("you can tp only in creative mode"); World w = p.getWorld();
@@ -194,6 +209,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
       if (op.equals("tp")) { tp(p, q, f); return; }
+      if (op.equals("sky")) { f.complete(sky(p, q)); return; }
       if (op.equals("skin")) { f.complete(skin(p, q)); return; }
       if (op.equals("film")) { f.complete(film(p, q)); return; }
       if (op.equals("roll")) { f.complete(roll(p, q)); return; }
@@ -410,7 +426,7 @@ public final class Hands extends JavaPlugin implements Listener {
     String land = board.here(p); if (land != null) o.addProperty("land", land);
     o.addProperty("biome", l.getBlock().getBiome().getKey().getKey());
     o.addProperty("world", w.getEnvironment().name().toLowerCase(Locale.ROOT));
-    long t = w.getTime(); o.addProperty("clock", String.format("%02d:%02d", (t / 1000 + 6) % 24, t % 1000 * 60 / 1000));
+    long t = w.getTime(); o.addProperty("clock", clock(w));
     o.addProperty("night", t >= 13000 && t < 23000); o.addProperty("rain", w.hasStorm());
     o.addProperty("holding", id(p.getInventory().getItemInMainHand())); o.add("bag", bag(p));
     JsonObject wear = new JsonObject(); int empty = 0;
