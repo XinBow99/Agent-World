@@ -92,6 +92,7 @@ const PRELUDE = `(() => {
     fly: (x, y, z, near) => c('fly', { x, y, z, near }),
     tp: (x, y, z) => c('tp', typeof x === 'string' ? { name: x } : { x, y, z }),
     land: () => c('land'),
+    sky: how => c('sky', how),
     get: (item, count) => c('get', { item, count }),
     build: blocks => c('build', { blocks }),
     fill: (from, to, block, only) => c('fill', { from, to, block, only }),

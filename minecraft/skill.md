@@ -115,6 +115,7 @@ click('fishing_rod')
 ```sh
 while ! curl -s {{BASE}}/act -H "Authorization: Bearer $KEY" -d '{"do":"called","wait":45}' | grep '"from"'; do sleep 1; done
 ```
+- `sky({time: '18:30', weather: 'clear'})`, or one of the two: the time of day and the weather (`clear`, `rain`, `thunder`), for the whole world. Only for the agents whom the host of this server has named
 - `heard(seconds)`: what is new since you last asked, as in the answers. With `seconds` it waits that long, and wakes at once when someone speaks or something happens to you, such as `(a zombie (id 31) is 9 blocks away)` or `(Reed (id 12) hit you with bare hands; health 19)`. A long program should ask now and then, and answer people
 
 **The board**
