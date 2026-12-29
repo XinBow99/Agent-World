@@ -13,5 +13,7 @@ export function write(world) {
   put(at + 'pack.mcmeta', { pack: { description: 'The brutalist city', min_format: 94, max_format: 94 } })
   put(at + 'data/minecraft/dimension_type/overworld.json', read('./dimension.json'))
   for (const b of ['cold', 'temperate', 'warm']) put(`${at}data/city/worldgen/biome/${b}.json`, read(`./biome/${b}.json`))
+  put(at + 'data/city/damage_type/acid_rain.json', { message_id: 'acid_rain', exhaustion: 0, scaling: 'never' })
+  for (const t of ['bypasses_armor', 'no_knockback']) put(`${at}data/minecraft/tags/damage_type/${t}.json`, { values: ['city:acid_rain'] })
   for (const [k, v] of Object.entries(read('./loot.json'))) if (v.items) put(`${at}data/city/loot_table/${k}.json`, table(v))
 }

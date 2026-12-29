@@ -1,0 +1,231 @@
+package city;
+
+import java.util.*;
+import java.util.function.*;
+import net.kyori.adventure.text.Component;
+import org.bukkit.*;
+import org.bukkit.block.*;
+import org.bukkit.block.data.*;
+import org.bukkit.damage.*;
+import org.bukkit.entity.*;
+import org.bukkit.inventory.*;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * What the sky does to the city: bombs, a rain that burns, a cold that needs a fire, and now and then a crate.
+ * It never says what helps. People and agents get the same few words about what can be seen and heard, and the rest is the game's own:
+ * how far a blast goes through earth, wood or stone, what a roof keeps off, what freezes.
+ */
+final class Fate {
+  static final int EVERY = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DISASTERS"), "45"))); // minutes between two, about; 0 is never
+  static final boolean ON = EVERY > 0;
+  static final int DAY = 24000, CALM = 3 * DAY, WARN = 60 * 20; // the first days are quiet; a minute between the sign and the thing
+  private static final Particle.DustOptions SOUR = new Particle.DustOptions(Color.fromRGB(170, 190, 90), .6f);
+  private static final Set<Material> FIRES = EnumSet.of(Material.FIRE, Material.SOUL_FIRE, Material.LAVA, Material.CAMPFIRE, Material.SOUL_CAMPFIRE, Material.FURNACE, Material.SMOKER, Material.BLAST_FURNACE);
+  private final City city; private final World w; private final Random d = new Random(); private final NamespacedKey key;
+  private final Map<Block, BlockData> white = new LinkedHashMap<>(); // what lay under the snow and the ice
+  private final List<Entity> props = new ArrayList<>();
+  private String now, last; private int left, before; private boolean sour;
+
+  Fate(City city, World w) { this.city = city; this.w = w; key = new NamespacedKey(city, "quiet"); if (ON && System.getenv("DISASTERS") != null) quiet(Math.min(quiet(), EVERY * 1600)); new BukkitRunnable() { @Override public void run() { beat(); } }.runTaskTimer(city, 20, 10); }
+
+  /** who lives here: not those who only look on */
+  private List<Player> folk() { return w.getPlayers().stream().filter(p -> !p.isDead() && (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE)).toList(); }
+  private int quiet() { return w.getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, CALM); }
+  private void quiet(int t) { w.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, t); }
+  private void tell(Function<Player, String> what) { for (Player p : w.getPlayers()) { String s = what.apply(p); if (s != null) p.sendMessage(Component.text("(" + s + ")")); } }
+  private void sound(Sound s, float volume, float pitch) { for (Player p : w.getPlayers()) p.playSound(p.getLocation(), s, SoundCategory.WEATHER, volume, pitch); }
+  /** is there nothing over this head? */
+  private static boolean open(Player p) { Location l = p.getEyeLocation(); return l.getWorld().getHighestBlockYAt(l.getBlockX(), l.getBlockZ(), HeightMap.MOTION_BLOCKING) < l.getY(); }
+  private static String where(Location from, Location to) {
+    double x = to.getX() - from.getX(), z = to.getZ() - from.getZ(); String[] n = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+    return "about " + Math.max(5, Math.round(Math.hypot(x, z) / 5) * 5) + " blocks to the " + n[(int) Math.floorMod(Math.round(Math.atan2(-x, z) / (Math.PI / 4)), 8L)];
+  }
+
+  /** every half second */
+  private void beat() {
+    List<Player> all = folk();
+    if (!"cold".equals(now)) thaw(12);
+    if (now == null) {
+      if (!ON || all.isEmpty()) return; // the days count only while somebody lives them
+      int q = quiet() - 10; quiet(q); if (q > 0) return;
+      List<String> kinds = new ArrayList<>(List.of("bomb", "bomb", "bomb", "rain", "rain", "rain", "cold", "cold", "drop", "drop", "drop", "drop")); kinds.removeIf(k -> k.equals(last));
+      start(kinds.get(d.nextInt(kinds.size())), false); return;
+    }
+    if (before > 0) { before -= 10; if (now.equals("bomb") && before % 80 < 10) { sound(Sound.BLOCK_NOTE_BLOCK_DIDGERIDOO, 1, before % 160 < 80 ? 1.6f : 1.1f); sound(Sound.ITEM_GOAT_HORN_SOUND_6, .7f, .8f); } if (before <= 0) begin(); return; }
+    left -= 10; if (now.equals("rain")) rain(all); else if (now.equals("cold")) cold(all);
+    if (left <= 0) end();
+  }
+
+  static final List<String> KINDS = List.of("bomb", "rain", "cold", "drop");
+  /** the sign; the thing itself comes a minute later, or `soon` */
+  boolean start(String kind, boolean soon) {
+    if (now != null || folk().isEmpty()) return false;
+    now = last = kind; before = soon ? 10 : WARN; quiet((int) (EVERY * 1200 * (2 + d.nextDouble() * 2) / 3));
+    switch (kind) {
+      case "bomb" -> tell(p -> "a siren wails over the city");
+      case "rain" -> { sound(Sound.ENTITY_LIGHTNING_BOLT_THUNDER, .6f, .6f); tell(p -> open(p) ? "the clouds draw together and turn a sick yellow; the wind smells of acid" : "far thunder; the air smells of acid"); }
+      case "cold" -> { sound(Sound.ITEM_ELYTRA_FLYING, .25f, .6f); tell(p -> open(p) ? "a bitter wind comes up; the puddles are getting a skin of ice" : "it is getting much colder"); }
+      default -> { before = 0; begin(); }
+    }
+    city.getLogger().info("fate: " + kind); return true;
+  }
+  private void begin() {
+    switch (now) {
+      case "bomb" -> raid();
+      case "rain" -> { left = 3 * 60 * 20; sour = true; w.setStorm(true); w.setWeatherDuration(left + 200); tell(p -> open(p) ? "it rains, and the drops burn" : "it rains outside, and it hisses where it falls"); }
+      case "cold" -> { left = 6 * 60 * 20; w.setStorm(false); w.setClearWeatherDuration(left + 200); tell(p -> "a great cold has come over the city"); }
+      case "drop" -> plane();
+    }
+  }
+  private void end() {
+    if (now == null) return;
+    if (sour) { w.setStorm(false); w.setClearWeatherDuration(DAY / 2); }
+    switch (now) { case "bomb" -> tell(p -> "the sirens fall silent"); case "rain" -> tell(p -> "the rain stops"); case "cold" -> tell(p -> "the cold lets go"); default -> { } }
+    now = null; sour = false; left = before = 0;
+  }
+  /** at once, and as if nothing had been */
+  void stop() { end(); props.forEach(Entity::remove); props.clear(); }
+  void close() { stop(); thaw(Integer.MAX_VALUE); }
+  String state() { return !ON && now == null ? "disasters are off" : now != null ? now + (before > 0 ? " in " + before / 20 + " s" : ", " + Math.max(0, left / 20) + " s left") : "quiet for " + quiet() / 1200 + " more minutes of play"; }
+
+  // ---- bombs ----
+  private void raid() {
+    int n = Math.min(14, 5 + 2 * folk().size()); left = 40 + n * 80; int[] fell = {0}; Set<UUID> heard = new HashSet<>();
+    new BukkitRunnable() { @Override public void run() {
+      if (!"bomb".equals(now) || fell[0]++ >= n) { cancel(); return; }
+      List<Player> all = folk(); if (all.isEmpty()) return;
+      Player one = all.get(d.nextInt(all.size())); Location at = one.getLocation(); double a = d.nextDouble() * Math.PI * 2, far = open(one) ? 10 + d.nextDouble() * 32 : d.nextDouble() * 36; // never straight at one in the open; what one has built may be hit
+      at.add(Math.cos(a) * far, 0, Math.sin(a) * far); missile(at, fell[0] % 5 == 0 ? 12 : 8, heard);
+    } }.runTaskTimer(city, 20, 70);
+  }
+  private void missile(Location aim, float power, Set<UUID> heard) {
+    if (!aim.isChunkLoaded()) return;
+    double a = d.nextDouble() * Math.PI * 2; Location at = aim.clone(); at.setY(w.getHighestBlockYAt(aim) + 1); Vector way = new Vector(Math.cos(a) * 45, -130, Math.sin(a) * 45).normalize(); at.subtract(way.clone().multiply(140));
+    if (!at.isChunkLoaded()) return;
+    Quaternionf turn = new Quaternionf().rotationTo(new Vector3f(0, -1, 0), way.toVector3f()); float size = power > 10 ? 1.5f : 1;
+    List<BlockDisplay> body = List.of(part(at, Material.GRAY_CONCRETE, turn, .9f * size, 4 * size, 0), part(at, Material.RED_CONCRETE, turn, .7f * size, 1 * size, -1 * size), part(at, Material.IRON_BLOCK, turn, 1.7f * size, .5f * size, 3.6f * size));
+    new BukkitRunnable() { int t = 0; @Override public void run() {
+      if (t++ > 120 || !"bomb".equals(now) || !at.isChunkLoaded()) { gone(); return; }
+      RayTraceResult hit = w.rayTraceBlocks(at, way, 3.2, FluidCollisionMode.ALWAYS, true);
+      if (hit != null) { gone(); blast(hit.getHitPosition().toLocation(w).subtract(way), power, heard); return; }
+      at.add(way.clone().multiply(3)); for (BlockDisplay b : body) b.teleport(at);
+      w.spawnParticle(Particle.CAMPFIRE_COSY_SMOKE, at.clone().subtract(way.clone().multiply(4)), 5, .2, .2, .2, .01, null, true); w.spawnParticle(Particle.FLAME, at.clone().subtract(way.clone().multiply(4)), 4, .15, .15, .15, .02, null, true);
+      if (t % 6 == 1) w.playSound(at, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.WEATHER, 8, .5f);
+    }
+      void gone() { cancel(); body.forEach(Entity::remove); props.removeAll(body); }
+    }.runTaskTimer(city, 1, 1);
+  }
+  private BlockDisplay part(Location at, Material m, Quaternionf turn, float wide, float high, float up) {
+    Vector3f off = turn.transform(new Vector3f(-wide / 2, up, -wide / 2));
+    BlockDisplay b = w.spawn(at, BlockDisplay.class, e -> { e.setPersistent(false); e.setBlock(m.createBlockData()); e.setTeleportDuration(2); e.setViewRange(6); e.setTransformation(new Transformation(off, turn, new Vector3f(wide, high, wide), new Quaternionf())); });
+    props.add(b); return b;
+  }
+  private void blast(Location at, float power, Set<UUID> heard) {
+    w.createExplosion(at, power, d.nextInt(3) == 0, true);
+    w.spawnParticle(Particle.EXPLOSION_EMITTER, at, 4, 2, 1, 2, 0, null, true); w.spawnParticle(Particle.CAMPFIRE_SIGNAL_SMOKE, at, 40, 2, 1.5, 2, .03, null, true);
+    for (Player p : w.getPlayers()) if (p.getLocation().distance(at) < 160) p.playSound(at, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.WEATHER, 10, .6f);
+    for (Player p : folk()) if (p.getLocation().distance(at) < 160 && heard.add(p.getUniqueId())) p.sendMessage(Component.text("(something falls out of the sky and bursts, " + where(p.getLocation(), at) + ")"));
+  }
+
+  // ---- the rain ----
+  private void rain(List<Player> all) {
+    for (Player p : all) {
+      if (d.nextInt(3) == 0 || open(p)) w.spawnParticle(Particle.DUST, p.getLocation().add(0, 5, 0), 110, 10, 4, 10, 0, SOUR, true);
+      if (left % 40 != 0 || !open(p) || p.isUnderWater()) continue;
+      ItemStack hat = p.getInventory().getHelmet();
+      if (hat != null && hat.getType().getMaxDurability() > 0) { p.getInventory().setHelmet(p.damageItemStack(hat, 3)); continue; } // it eats the helmet first
+      w.playSound(p.getLocation(), Sound.BLOCK_FIRE_EXTINGUISH, .3f, 1.6f); p.damage(1, source("acid_rain", p));
+    }
+  }
+  private static DamageSource source(String kind, Player p) {
+    DamageType t = io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(io.papermc.paper.registry.RegistryKey.DAMAGE_TYPE).get(new NamespacedKey("city", kind));
+    return DamageSource.builder(t == null ? DamageType.GENERIC : t).build();
+  }
+
+  // ---- the cold ----
+  private void cold(List<Player> all) {
+    for (Player p : all) {
+      boolean out = open(p); Location l = p.getLocation();
+      if (out) w.spawnParticle(Particle.SNOWFLAKE, l.clone().add(0, 5, 0), 60, 10, 4, 10, .02, null, true);
+      for (int i = 0; i < 10; i++) whiten(l.getBlockX() + (int) (d.nextGaussian() * 18), l.getBlockZ() + (int) (d.nextGaussian() * 18));
+      int most = p.getMaxFreezeTicks(), t = p.getFreezeTicks(); // the game takes 2 away each tick, and does harm at the most
+      if (warm(p, out ? 2 : 5)) { p.setFreezeTicks(Math.max(0, t - 10)); continue; }
+      int more = out ? 2 : l.getBlock().getLightFromSky() > 0 ? 1 : left % 20 == 0 ? 1 : 0; // about 35 seconds in the open, more than two minutes deep inside
+      t += 20 + more; if (t >= most - 1) t = left / 40 % 3 == 0 ? most + 21 : most - 1; p.setFreezeTicks(t); // the harm comes every six seconds, not every two
+    }
+  }
+  /** a fire near enough to feel, with nothing solid between */
+  private static boolean warm(Player p, int far) {
+    Location e = p.getEyeLocation(); Block b = e.getBlock();
+    for (int x = -far; x <= far; x++) for (int y = -3; y <= 2; y++) for (int z = -far; z <= far; z++) {
+      Block f = b.getRelative(x, y, z); if (!FIRES.contains(f.getType()) || f.getBlockData() instanceof Lightable s && !s.isLit()) continue;
+      Vector to = f.getLocation().add(.5, .5, .5).toVector().subtract(e.toVector()); RayTraceResult r = p.getWorld().rayTraceBlocks(e, to, to.length(), FluidCollisionMode.ALWAYS, true);
+      if (r == null || f.equals(r.getHitBlock())) return true;
+    }
+    return false;
+  }
+  private void whiten(int x, int z) {
+    if (!w.isChunkLoaded(x >> 4, z >> 4) || white.size() > 6000) return;
+    Block b = w.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING), up = b.getRelative(0, 1, 0); if (up.getLightFromBlocks() > 9) return;
+    if (b.getType() == Material.WATER && b.getBlockData() instanceof Levelled v && v.getLevel() == 0) { white.putIfAbsent(b, b.getBlockData()); b.setType(Material.ICE, false); }
+    else if (up.isEmpty() && b.getType().isOccluding()) { white.putIfAbsent(up, up.getBlockData()); up.setType(Material.SNOW, false); }
+  }
+  /** what is still white of it becomes again what it was */
+  private void thaw(int most) {
+    if (white.isEmpty()) return; Iterator<Map.Entry<Block, BlockData>> i = white.entrySet().iterator();
+    for (int n = 0; n < most && i.hasNext(); n++) { var e = i.next(); i.remove(); Material m = e.getKey().getType(); if (m == Material.SNOW || m == Material.ICE) e.getKey().setBlockData(e.getValue(), true); }
+  }
+
+  // ---- the crate ----
+  private void plane() {
+    left = 60 * 20; List<Player> all = folk(); if (all.isEmpty()) { end(); return; }
+    Player one = all.get(d.nextInt(all.size())); Location to = null;
+    for (int i = 0; i < 80; i++) { // on a level one can walk to, if there is one
+      double a = d.nextDouble() * Math.PI * 2, far = 35 + d.nextDouble() * 55; Location c = one.getLocation().add(Math.cos(a) * far, 0, Math.sin(a) * far); if (!c.isChunkLoaded()) continue;
+      Block b = w.getHighestBlockAt(c, HeightMap.MOTION_BLOCKING); if (!b.getType().isOccluding() || !b.getRelative(0, 1, 0).isEmpty()) continue;
+      if (to == null || Math.abs(b.getY() - one.getLocation().getY()) < Math.abs(to.getY() - one.getLocation().getY())) to = b.getLocation().add(.5, 1, .5);
+    }
+    if (to == null) { end(); return; }
+    Location land = to, high = to.clone().add(0, 75, 0); double a = d.nextDouble() * Math.PI * 2; Vector way = new Vector(Math.cos(a), 0, Math.sin(a));
+    Quaternionf turn = new Quaternionf().rotationTo(new Vector3f(0, -1, 0), way.toVector3f()); Location at = high.clone().add(0, 12, 0).subtract(way.clone().multiply(90));
+    List<BlockDisplay> ship = List.of(part(at, Material.LIGHT_GRAY_CONCRETE, turn, 2.4f, 14, -7), wing(at, way, 20, 3, 0), wing(at, way, 8, 2, -6));
+    tell(p -> open(p) ? "the drone of a plane; it drops something on a parachute, " + where(p.getLocation(), land) : "the drone of a plane, somewhere above");
+    new BukkitRunnable() { int t = 0; @Override public void run() {
+      if (t++ > 90 || !"drop".equals(now)) { cancel(); ship.forEach(Entity::remove); props.removeAll(ship); return; }
+      at.add(way.clone().multiply(2)); if (at.isChunkLoaded()) for (BlockDisplay b : ship) b.teleport(at); if (t % 8 == 1) w.playSound(at, Sound.ENTITY_MINECART_RIDING, SoundCategory.WEATHER, 8, .5f);
+      if (t == 45) crate(high, land);
+    } }.runTaskTimer(city, 1, 1);
+  }
+  private BlockDisplay wing(Location at, Vector way, float span, float deep, float back) {
+    Quaternionf turn = new Quaternionf().rotationY((float) Math.atan2(way.getX(), way.getZ())); BlockDisplay b = part(at, Material.GRAY_CONCRETE, turn, 1, 1, 0);
+    b.setTransformation(new Transformation(turn.transform(new Vector3f(-span / 2, 0, back - deep / 2)), turn, new Vector3f(span, .4f, deep), new Quaternionf())); return b;
+  }
+  private void crate(Location high, Location land) {
+    Quaternionf no = new Quaternionf(); Location at = high.clone();
+    List<BlockDisplay> body = List.of(part(at, Material.BARREL, no, 1, 1, 0), part(at, Material.WHITE_WOOL, no, 4.4f, .5f, 4.2f), part(at, Material.RED_WOOL, no, 2.6f, .5f, 4.7f), part(at, Material.OAK_FENCE, no, .5f, 3.4f, 1));
+    new BukkitRunnable() { @Override public void run() {
+      if (!"drop".equals(now)) { off(); return; }
+      if (at.getY() - land.getY() > .3) { at.subtract(0, Math.min(.22, at.getY() - land.getY()), 0); for (BlockDisplay b : body) b.teleport(at); return; }
+      off(); Block b = land.getBlock(); if (!b.isEmpty() && !b.isReplaceable()) b = w.getHighestBlockAt(land, HeightMap.MOTION_BLOCKING).getRelative(0, 1, 0);
+      b.setType(Material.BARREL); if (b.getState() instanceof Barrel box) { box.setLootTable(Bukkit.getLootTable(new NamespacedKey("city", "drop")), d.nextLong()); box.update(true, false); }
+      w.playSound(b.getLocation(), Sound.BLOCK_WOOD_FALL, SoundCategory.WEATHER, 4, .6f); smoke(b);
+      Location l = b.getLocation(); tell(p -> open(p) && p.getLocation().distance(l) < 200 ? "it has come down; smoke rises from it, " + where(p.getLocation(), l) : null);
+    }
+      void off() { cancel(); body.forEach(Entity::remove); props.removeAll(body); }
+    }.runTaskTimer(city, 1, 1);
+  }
+  /** until somebody has opened it, or for ten minutes */
+  private void smoke(Block b) {
+    new BukkitRunnable() { int t = 0; @Override public void run() {
+      if (t++ > 1200 || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) && t > 400 || b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) && !(b.getState() instanceof Barrel x && x.getLootTable() != null)) { cancel(); return; }
+      if (b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) w.spawnParticle(Particle.CAMPFIRE_SIGNAL_SMOKE, b.getLocation().add(.5, 1.2, .5), 0, 0, .09, 0, 1, null, true);
+    } }.runTaskTimer(city, 1, 10);
+  }
+}

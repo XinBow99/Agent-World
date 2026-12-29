@@ -42,8 +42,13 @@ public final class City extends JavaPlugin implements CommandExecutor, org.bukki
   }
   synchronized Town town(long seed) { return towns.computeIfAbsent(seed, Town::new); }
 
+  private Fate fate;
+  @Override public void onDisable() { if (fate != null) fate.close(); }
   @Override public void onEnable() { getCommand("city").setExecutor(this); getServer().getPluginManager().registerEvents(this, this); }
-  @org.bukkit.event.EventHandler public void loaded(org.bukkit.event.world.WorldLoadEvent e) { if (e.getWorld().getGenerator() instanceof Gen) { e.getWorld().setSpawnLimit(org.bukkit.entity.SpawnCategory.MONSTER, MONSTERS); e.getWorld().setGameRule(GameRules.RESPAWN_RADIUS, 4); } }
+  @org.bukkit.event.EventHandler public void loaded(org.bukkit.event.world.WorldLoadEvent e) { if (e.getWorld().getGenerator() instanceof Gen) { e.getWorld().setSpawnLimit(org.bukkit.entity.SpawnCategory.MONSTER, MONSTERS); e.getWorld().setGameRule(GameRules.RESPAWN_RADIUS, 4); if (fate == null) fate = new Fate(this, e.getWorld()); } }
+  @org.bukkit.event.EventHandler public void death(org.bukkit.event.entity.PlayerDeathEvent e) {
+    if (e.getDamageSource().getDamageType().getKey().getNamespace().equals("city")) e.deathMessage(net.kyori.adventure.text.Component.text(e.getEntity().getName() + " was eaten away by the rain"));
+  }
   @Override public ChunkGenerator getDefaultWorldGenerator(String world, String id) { return new Gen(); }
 
   final class Gen extends ChunkGenerator {
@@ -113,6 +118,11 @@ public final class City extends JavaPlugin implements CommandExecutor, org.bukki
     if (!(who instanceof ConsoleCommandSender)) return true;
     World w = Bukkit.getWorlds().get(0);
     if (!(w.getGenerator() instanceof Gen)) { who.sendMessage("this world is not the city"); return true; }
+    if (a.length > 0 && !a[0].matches("\\d+")) {
+      if (Fate.KINDS.contains(a[0])) who.sendMessage(fate.start(a[0], a.length > 1 && a[1].equals("now")) ? a[0] + " is on its way" : "not now: something is going on already, or nobody is here to see it");
+      else if (a[0].equals("stop")) { fate.stop(); who.sendMessage("stopped"); } else who.sendMessage(fate.state() + ". Say: city " + String.join(" | ", Fate.KINDS) + " (and now, to skip the warning) | stop | fate, or a number");
+      return true;
+    }
     int far = 500; try { far = Math.min(3000, Integer.parseInt(a[0])); } catch (RuntimeException e) { /* as it is */ }
     Town t = town(w.getSeed()); Location s = w.getSpawnLocation(); Map<String, Integer> n = new TreeMap<>(); JsonArray all = new JsonArray();
     for (int x = s.getBlockX() - far >> 4; x <= s.getBlockX() + far >> 4; x++) for (int z = s.getBlockZ() - far >> 4; z <= s.getBlockZ() + far >> 4; z++)

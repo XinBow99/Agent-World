@@ -6,5 +6,5 @@ load: STARTUP
 description: The brutalist city as a world, and what people left behind in it.
 commands:
   city:
-    description: Console only. Counts what lies hidden within so many blocks of the start, and lists it in city.json.
-    usage: "city [radius]"
+    description: Console only. Counts what lies hidden within so many blocks of the start, and lists it in city.json. Or brings on, ends or tells of what the sky does.
+    usage: "city [radius | bomb [now] | rain [now] | cold [now] | drop | stop | fate]"

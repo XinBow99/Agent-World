@@ -946,7 +946,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (a instanceof Projectile j) { with = " with " + (a instanceof AbstractArrow ? "an arrow" : a.getType().getKey().getKey()); if (j.getShooter() instanceof Entity s) a = s; }
       else if (a instanceof LivingEntity l && l.getEquipment() != null) { ItemStack s = l.getEquipment().getItemInMainHand(); with = s.isEmpty() ? a instanceof Player ? " with bare hands" : "" : " with " + id(s); }
       by = (a instanceof Player ? a.getName() : "a " + a.getType().getKey().getKey()) + " (id " + a.getEntityId() + ") hit you" + with; key = null;
-    } else { by = "you are hurt by " + e.getCause().name().toLowerCase(Locale.ROOT).replace('_', ' '); key = p.getName() + e.getCause(); }
+    } else { var kind = e.getDamageSource().getDamageType().getKey(); by = "you are hurt by " + (kind.getNamespace().equals("minecraft") ? e.getCause().name().toLowerCase(Locale.ROOT) : kind.getKey()).replace('_', ' '); key = p.getName() + e.getCause(); }
     int now = Bukkit.getCurrentTick();
     if (key != null) { if (now - felt.getOrDefault(key, -999) < 60) return; felt.put(key, now); }
     feel(p, by + "; health " + left);
