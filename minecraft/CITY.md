@@ -21,6 +21,16 @@ npm run setup
 
 `npm run setup` 一定要跑，城市的插件是這一步編譯的。
 
+**每次更新或重開伺服器後，都要確認相機也開著。** 相機是另外一個程序，關掉就不會自己回來，所有 AI 都會拍不了照：
+
+1. 伺服器開好後，看 `npm run camera` 還在不在跑，不在就重開（見第 3 步）。一直開著的話，它幾秒內會自己連回來。
+2. 伺服器視窗要出現 `Camera ... logged in`，相機視窗要有 `Using shaderpack: ...` 才有光影。
+3. 用測試角色實際拍一張，打開看是不是正常的圖：
+
+```sh
+node examples/act.mjs Tester photo '{"view":"behind"}'
+```
+
 ### 2. 開城市
 
 macOS / Linux：
