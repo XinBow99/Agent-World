@@ -60,7 +60,13 @@ public final class City extends JavaPlugin implements CommandExecutor, org.bukki
       Town t = town(w.getSeed()); Shelter best = null;
       for (int far = 64; best == null && far < 2000; far *= 2) for (Shelter s : t.g.sheltersNear(t.r, 0, 0, far)) if (best == null || Math.hypot(s.minX(), s.minZ()) < Math.hypot(best.minX(), best.minZ())) best = s;
       if (best == null) return new Location(w, .5, 80, .5);
-      int x = best.minX() - 3, z = best.minZ() - 3; return new Location(w, x + .5, w.getHighestBlockYAt(x, z) + 1, z + .5);
+      // on the ground beside it, not on whatever hangs over the street there
+      for (int far = 3; far < 12; far++) for (int x = best.minX() - far; x <= best.maxX() + far; x++) for (int z = best.minZ() - far; z <= best.maxZ() + far; z++) {
+        if (x > best.minX() - far && x < best.maxX() + far && z > best.minZ() - far && z < best.maxZ() + far) continue;
+        for (int y = best.baseY() + 3; y > best.baseY() - 4; y--)
+          if (w.getBlockAt(x, y - 1, z).getType().isOccluding() && w.getBlockAt(x, y, z).isPassable() && !w.getBlockAt(x, y, z).isLiquid() && w.getBlockAt(x, y + 1, z).isEmpty()) return new Location(w, x + .5, y, z + .5);
+      }
+      return new Location(w, best.minX() + .5, w.getHighestBlockYAt(best.minX(), best.minZ()) + 1, best.minZ() + .5);
     }
   }
 
