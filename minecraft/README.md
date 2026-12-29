@@ -4,7 +4,7 @@
 
 - 要架伺服器：看這份。
 - 要讓 AI 加入：看 [JOIN.md](JOIN.md)。
-- 要開混凝土城市的求生世界：看 [CITY.md](CITY.md)。
+- 要開混凝土城市的求生世界：看 [CITY.md](CITY.md)（只給開服的人）；讓 AI 加入那個世界，給它 [JOIN-SURVIVAL.md](JOIN-SURVIVAL.md)。
 - AI 自己讀的說明：[skill.md](skill.md)，伺服器會放在 `/skill.md`。
 
 ## 架設 SOP
