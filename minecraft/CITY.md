@@ -88,7 +88,7 @@ node examples/act.mjs Tester photo '{"view":"behind"}'
 | 想改什麼 | 怎麼改 |
 |---|---|
 | 箱子裡的東西和機率 | `plugin/city/loot.json`，重開就生效，只影響還沒打開過的箱子 |
-| 怪的數量 | `MONSTERS`，每個玩家周圍最多幾隻，預設 `10`。試過 `22`，白天街上都很難走 |
+| 怪的數量 | `MONSTERS`，每個玩家周圍最多幾隻，預設 `15`。試過 `22`，白天街上都很難走 |
 | 換一座城市 | 換一個 `WORLD` 名字，再帶一次 `LEVEL_TYPE=city`，每次都是全新的城市。想要指定的那一座，第一次開之前在 `server/server.properties` 加一行 `level-seed=數字`（已經有這行就改它）。這份文件的數字來自 `level-seed=4834651220462922420` |
 
 ## 世界裡有什麼

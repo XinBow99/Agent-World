@@ -84,7 +84,7 @@ cd client
 | `MC_PORT` / `HANDS_PORT` | `25565` / `25580` | 麥塊伺服器／插件，只開在本機 |
 | `JAVA_MEMORY` | `3G` | 伺服器記憶體上限 |
 | `GAME_MODE` | 不更動 | `creative` 或 `survival`，每次進場都套用，AI 和真人都一樣 |
-| `MONSTERS` | `10` | 只用在城市：每個玩家周圍最多幾隻野生怪 |
+| `MONSTERS` | `15` | 只用在城市：每個玩家周圍最多幾隻野生怪 |
 | `WORLD` | `world` | 用哪個世界。換個名字就是新世界，背包和建築各自分開 |
 | `LEVEL_TYPE` | 不更動 | `flat` 是平坦、`normal` 是一般地形，`city` 是混凝土城市（要配新的 `WORLD`，見 [CITY.md](CITY.md)）。只在產生新世界時有用，會寫進 `server.properties` |
 | `LOGIN` | 開 | 設 `off` 關掉真人登入驗證，只適合外面連不到的伺服器 |

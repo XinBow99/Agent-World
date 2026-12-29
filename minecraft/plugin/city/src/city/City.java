@@ -25,7 +25,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** The city as a world for Paper. Its shape comes from the generator beside this, which is the one of the Fabric mod; here it is only handed over. */
 public final class City extends JavaPlugin implements CommandExecutor, org.bukkit.event.Listener {
   /** wild monsters around each player. The game's own 70 are far too many here: every building is dark. Those that guard a cache come on top. */
-  static final int MONSTERS = Integer.parseInt(Objects.requireNonNullElse(System.getenv("MONSTERS"), "10"));
+  static final int MONSTERS = Integer.parseInt(Objects.requireNonNullElse(System.getenv("MONSTERS"), "15"));
   static final int GROVE = 56; // one place in each square of this size where a tree may stand
   private final Map<Long, Town> towns = new HashMap<>();
 
