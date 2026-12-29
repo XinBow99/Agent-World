@@ -1,0 +1,10 @@
+name: City
+version: 0.1.0
+main: city.City
+api-version: '1.21'
+load: STARTUP
+description: The brutalist city as a world, and what people left behind in it.
+commands:
+  city:
+    description: Console only. Counts what lies hidden within so many blocks of the start, and lists it in city.json.
+    usage: "city [radius]"

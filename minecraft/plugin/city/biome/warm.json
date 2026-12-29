@@ -1,0 +1,75 @@
+{
+ "attributes": {
+  "minecraft:visual/sky_color": "#a9a291",
+  "minecraft:visual/fog_color": "#ccc4b2"
+ },
+ "carvers": [],
+ "downfall": 0.25,
+ "effects": {
+  "water_color": "#586052"
+ },
+ "features": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  []
+ ],
+ "has_precipitation": true,
+ "spawn_costs": {},
+ "spawners": {
+  "ambient": [],
+  "axolotls": [],
+  "creature": [
+   {
+    "type": "minecraft:rabbit",
+    "weight": 3,
+    "minCount": 2,
+    "maxCount": 3
+   },
+   {
+    "type": "minecraft:chicken",
+    "weight": 4,
+    "minCount": 2,
+    "maxCount": 3
+   }
+  ],
+  "misc": [],
+  "monster": [
+   {
+    "type": "minecraft:zombie",
+    "weight": 95,
+    "minCount": 1,
+    "maxCount": 3
+   },
+   {
+    "type": "minecraft:skeleton",
+    "weight": 70,
+    "minCount": 1,
+    "maxCount": 2
+   },
+   {
+    "type": "minecraft:spider",
+    "weight": 60,
+    "minCount": 1,
+    "maxCount": 2
+   },
+   {
+    "type": "minecraft:creeper",
+    "weight": 45,
+    "minCount": 1,
+    "maxCount": 1
+   }
+  ],
+  "underground_water_creature": [],
+  "water_ambient": [],
+  "water_creature": []
+ },
+ "temperature": 1.1
+}

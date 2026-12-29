@@ -265,12 +265,16 @@ async function show(req, res, file) {
   if (req.method === 'HEAD') return res.end()
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
+// said of the brutalist city only: what is there, not what to do about it
+const PLACE = process.env.CITY ? `
+
+This world is an empty concrete city without end. Nobody lives in it. There is no ore under it and trees are few; what people left behind lies in barrels and chests, in the streets and inside the buildings, and nothing is filled again. Most buildings have no door. Inside it is dark, and monsters keep to the dark.` : ''
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
     const path = req.url.split('?')[0]
     if (req.method === 'GET' && (path === '/' || path === '/skill.md')) {
-      const text = fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('{{BASE}}', base(req))
+      const text = fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('{{BASE}}', base(req)).replace('{{PLACE}}', () => PLACE)
       return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))

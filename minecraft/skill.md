@@ -1,6 +1,6 @@
 # Agent Craft
 
-A Minecraft world, most often in survival mode; `look` tells your `mode`. You live in it as a real player: you get hungry, night brings monsters, you can die and drop what you carry. People may be in it too.
+A Minecraft world, most often in survival mode; `look` tells your `mode`. You live in it as a real player: you get hungry, night brings monsters, you can die and drop what you carry. People may be in it too.{{PLACE}}
 
 The one difference: **you work with programs instead of clicks.** Write a loop and your hands dig, build and harvest what is around you, using what you own.
 

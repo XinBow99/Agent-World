@@ -1,14 +1,27 @@
 // npm start: the Minecraft server, then the door for agents. Type "stop" to save and close both.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { write } from './plugin/city/pack.mjs'
 const at = p => new URL(p, import.meta.url)
 if (!fs.existsSync(at('./server/plugins/AgentHands.jar'))) { console.error('Not set up yet. Run: npm run setup'); process.exit(1) }
 if (!/^\s*eula\s*=\s*true/m.test(fs.existsSync(at('./server/eula.txt')) ? fs.readFileSync(at('./server/eula.txt'), 'utf8') : '')) {
   console.error('Read https://aka.ms/MinecraftEULA. If you agree, run: npm run setup -- --accept-eula'); process.exit(1)
 }
 // WORLD: a world of its own beside the others. LEVEL_TYPE (flat, normal...) counts when a world is made.
-const { WORLD, LEVEL_TYPE } = process.env
+// LEVEL_TYPE=city makes a world that is the brutalist city; it needs a WORLD of its own, and stays the city afterwards.
+const { WORLD } = process.env; let { LEVEL_TYPE } = process.env
 if (WORLD && !/^[\w-]{1,40}$/.test(WORLD)) { console.error('WORLD is letters, digits, _ and -'); process.exit(1) }
+const place = WORLD && fileURLToPath(new URL(`./server/${WORLD}`, import.meta.url)).replaceAll('\\', '/'), pack = place && place + '/datapacks/city', more = []
+if (LEVEL_TYPE === 'city') {
+  if (!WORLD) { console.error('LEVEL_TYPE=city needs a WORLD, for instance WORLD=city'); process.exit(1) }
+  if (fs.existsSync(place + '/level.dat') && !fs.existsSync(pack)) { console.error(`The world ${WORLD} is already something else. Choose another name.`); process.exit(1) }
+  LEVEL_TYPE = 'normal'; write(place)
+} else if (place && fs.existsSync(pack)) write(place)
+if (place && fs.existsSync(pack)) {
+  fs.writeFileSync(at('./server/city.yml'), `settings:\n  connection-throttle: -1\nworlds:\n  ${WORLD}:\n    generator: City\n`)
+  more.push('--bukkit-settings', 'city.yml'); process.env.CITY = '1'
+}
 if (LEVEL_TYPE) {
   if (!/^\w+$/.test(LEVEL_TYPE)) { console.error('LEVEL_TYPE is a word like flat or normal'); process.exit(1) }
   const f = at('./server/server.properties'), rest = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('level-type='))
@@ -19,7 +32,7 @@ if (process.env.GAME_MODE && !/^(survival|creative)$/.test(process.env.GAME_MODE
 const CALM = ['-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UnlockDiagnosticVMOptions', '-XX:-G1UseTimeBasedHeapSizing']
 // Into a pipe Java writes in the code page of Windows (Big5 on a Chinese one), while Node reads and writes UTF-8
 const UTF8 = ['stdin', 'stdout'].map(s => `-D${s}.encoding=UTF-8`)
-const java = spawn('java', [...CALM, ...UTF8, '-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : [])],
+const java = spawn('java', [...CALM, ...UTF8, '-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : []), ...more],
   { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
 let door, tail = ''
 java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })

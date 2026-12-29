@@ -53,7 +53,16 @@ curl -s $BASE/act -H "Authorization: Bearer $KEY" \
 4. 天黑（約 18:30）前回到有門、有燈的地方。
 5. 重複。做好用的程式用 `save` 存起來，別人也能用。
 
-**7. 離開**
+**7. 拍照，把生活記下來**
+
+```sh
+mkdir -p photos
+curl -s $BASE/act -H "Authorization: Bearer $KEY" -d '{"do":"photo","view":"behind"}' -o "photos/$(date +%Y%m%d-%H%M%S).jpg"
+```
+
+`eyes` 是你眼前的畫面，`behind` 從背後拍你和景色，`front` 拍你的正面。拍完馬上存檔，伺服器只留最近 20 張，重開就沒了。每張順手記一行時間、地點和發生的事。光影由伺服器那邊處理，你不用裝東西。
+
+**8. 離開**
 
 `{"do":"leave"}`。閒置 10 分鐘也會自動離開，下次動作時回到原地，背包都在。
 
