@@ -23,7 +23,7 @@ import org.joml.Vector3f;
  * how far a blast goes through earth, wood or stone, what a roof keeps off, what freezes.
  */
 final class Fate {
-  static final int EVERY = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DISASTERS"), "30"))); // minutes from one to the next, about; 0 is never
+  static final int EVERY = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DISASTERS"), "60"))); // minutes from one to the next, about; 0 is never
   static final boolean ON = EVERY > 0;
   static final int DAY = 24000, CALM = 3 * DAY, WARN = 60 * 20; // the first days are quiet; a minute between the sign and the thing
   private static final Particle.DustOptions SOUR = new Particle.DustOptions(Color.fromRGB(170, 190, 90), .6f);
