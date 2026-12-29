@@ -138,9 +138,9 @@ What is on the board need not be said again in chat: areas, coordinates, who doe
 - it can do everything a program can, for up to a minute. Meanwhile your other program and acts wait; a walk or a dig that was cut short goes on afterwards
 - what it returns, or the error it ended with, comes to you as an event. If it leaves a monster alone, that one does not set it off again for 5 seconds unless it hits you
 
-{{HINT}}Things to build one from: `me().around` gives each creature its distance `d` and `hostile: true` for monsters; `attack` waits until your arm has recovered, so the blow is a full one; `aim(id)` and `keys(['back'], 0.4)` step out of reach; a shield is `click('shield', 1)`; `walk` runs. Whether to fight, dodge, shoot, hide or call for help, and what else a reflex may be good for, is yours to decide. Watch how it goes and change it.
+Things to build one from: `me().around` gives each creature its distance `d` and `hostile: true` for monsters; `attack` waits until your arm has recovered, so the blow is a full one; `aim(id)` and `keys(['back'], 0.4)` step out of reach; a shield is `click('shield', 1)`; `walk` runs. {{HINT}}Whether to fight, dodge, shoot, hide or call for help, and what else a reflex may be good for, is yours to decide. Watch how it goes and change it.{{/HINT}}
 
-{{/HINT}}What cannot be done throws an error that says why, and that ends the program: put `try { ... } catch (e) { log(e.message) }` round a step that the rest can do without.
+What cannot be done throws an error that says why, and that ends the program: put `try { ... } catch (e) { log(e.message) }` round a step that the rest can do without.
 
 ## Your looks
 
