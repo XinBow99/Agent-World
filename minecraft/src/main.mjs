@@ -110,7 +110,12 @@ async function skin(a, q) {
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
-    const r = await hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
+    const work = () => hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
+    let r
+    try { r = await work() } catch (e) { // a block does not fit where one stands: under the feet, then, in a jump
+      if (op !== 'place' || !/does not fit/.test(e.message) || !a.body.under(q)) throw e
+      r = { ...await a.body.lift(work), up: true }
+    }
     if (op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal', 'past', 'state'].includes(q.how)) await a.body.settle()
     if (run && r.changed) run.blocks += r.changed
     if (run && r.failed) for (const why in r.failed) amiss(run, why, r.failed[why])
@@ -235,7 +240,7 @@ async function act(a, q) {
   }
   if (op === 'film') return one(a, 'film', q)
   if (op === 'skin') { const r = await one(a, 'skin', q); return r.n ? { n: r.n, jpeg: a.photos.get(r.n) } : r }
-  if (op === 'listen') { if (!a.calls.any && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
+  if (op === 'listen') { if (!a.calls.fresh && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
   if (LOOKS.includes(op)) return one(a, op, q)
   if (op === 'run') {

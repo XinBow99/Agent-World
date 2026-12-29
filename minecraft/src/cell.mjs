@@ -58,7 +58,7 @@ function call(op, a) {
   const r = ask(op, a[0] ?? {})
   if (r?.near && pic) for (const [x, y, z, s] of r.near) pic.late.set(key(x, y, z), s)
   if (r) delete r.near
-  if (MOVES.has(op)) pic = null
+  if (MOVES.has(op) || r?.up) pic = null
   return r
 }
 

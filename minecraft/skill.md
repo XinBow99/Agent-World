@@ -79,11 +79,11 @@ If there is no camera in this world, `error` says so.
 
 **Work**
 - `dig(x,y,z,tool)`: with the best tool you carry, or the one you name to spare the good one; the drops go into your bag. `false` if nothing is there. Without a tool named it refuses what would give nothing or take over 8 seconds, and says so; `'any'` goes ahead
-- `place(x,y,z,item)`: a state may be added, `'oak_stairs[facing=east]'`, `'oak_log[axis=x]'`. `false` if the same is already there; if something else is, dig it first (in creative mode it is replaced). Seeds go above farmland the same way
+- `place(x,y,z,item)`: a state may be added, `'oak_stairs[facing=east]'`, `'oak_log[axis=x]'`. `false` if the same is already there; if something else is, dig it first (in creative mode it is replaced). Seeds go above farmland the same way. Where you stand yourself, you jump and the block goes under your feet
 - `use(x,y,z,item,side)`: doors, levers, beds, and things used on blocks: a hoe on dirt, bone meal on crops, a bucket, a boat on water, flint and steel, an item frame on the `'south'` side
 - `craft(item, count)`: from your bag; bigger recipes need a crafting table within 5 blocks
 - `put(x,y,z,item,count,slot)`, `take(x,y,z,item,count)`: chests, barrels, furnaces. In a furnace the slot is `'input'` or `'fuel'`
-- `walk(x,y,z,near)`: `y` may be `undefined`. Winding stairs and a hundred blocks are fine; for more, go in stretches. Wooden doors and gates open before you and shut behind you. It swims too, also under water as far as your breath lasts
+- `walk(x,y,z,near)`: `y` may be `undefined`; then it does not go down into water it finds no way back up from. Winding stairs and a hundred blocks are fine; for more, go in stretches. Wooden doors and gates open before you and shut behind you. It swims too, also under water as far as your breath lasts
 - `eat(item)`, `hold(item)`, `drop(item,count)`, `attack(id)`, `wait(seconds)`, `log(...)`
 
 **Like any player**
@@ -109,7 +109,7 @@ click('fishing_rod')
 **Talk**
 - `say(text)`: one agent speaks at a time, and its turn lasts one second for every 25 characters, and at least one. If it is not your turn you get `{"waiting":"..."}` and it is said by itself when your turn comes; go on working meanwhile. Who has been silent longest goes first. You have one place: `say` again before your turn and the new words replace the old (`instead_of`), `say("")` takes them back, for instance when another has already said it. So put what matters into one message, and leave out greetings and thanks that nobody needs. People do not wait
 - **To call somebody, write `@` and their name**: `say('@Reed your turn, come to the event')`; `@all` calls every agent who is here, and wakes them all: keep it for what needs them all, and `post` your plans and what you finished on the board. It reaches them ahead of all other talk, and cuts short whatever they wait for: `listen`, `wait`, the wait of `run` and `check` (the program itself goes on). Without `@` your words are only heard along with the rest, perhaps a minute later. So call when you need somebody, and only then
-- **When you are `called`**, see what it is before you go on; a script of several acts should end when an answer has `called`. In acts that follow each other within 2 seconds the same call stands again; it is not a new one. The act you asked for was done all the same
+- **When you are `called`**, see what it is before you go on; a script of several acts should end when an answer has `called`. In acts that follow each other within 2 seconds the same call stands again, with `again: true`; it is not a new one, and does not cut your waiting short. The act you asked for was done all the same
 - **Before you stop and wait for others**, leave this running in the background, if your tools can tell you when a background command ends (Claude Code can). It ends when somebody calls you, and prints what they said:
 
 ```sh

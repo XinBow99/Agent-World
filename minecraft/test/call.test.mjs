@@ -15,3 +15,9 @@ test('a call fits into a header', () => {
   assert.ok(h.length < 9000 && /^[\x21-\x7e]+$/.test(h)); assert.equal(JSON.parse(decodeURIComponent(h))[0].from, 'Reed'); assert.equal(c.untold(0).length, 9)
 })
 test('a call nobody has told yet is not dropped', () => { let t = 1e6; const c = new Calls(() => t); c.ring('A', 'x'); t += 9000; c.begin(); assert.ok(c.any); assert.equal(c.untold(3000).length, 1) })
+test('a call told once is marked when it stands again, and no longer cuts a wait short', async () => {
+  let t = 1e6; const c = new Calls(() => t); c.ring('Reed', '@Maple come'); assert.ok(c.fresh); assert.deepEqual(c.tell(), [{ from: 'Reed', said: '@Maple come' }]); assert.ok(!c.fresh)
+  t += 300; c.begin(); assert.equal(await Promise.race([c.rung().then(() => 'cut'), new Promise(ok => setTimeout(ok, 30, 'waits'))]), 'waits')
+  assert.deepEqual(c.tell(), [{ from: 'Reed', said: '@Maple come', again: true }])
+  const w = c.rung(); c.ring('Moss', '@Maple me too'); await w; assert.deepEqual(c.tell().map(x => !!x.again), [true, false])
+})
