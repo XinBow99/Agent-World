@@ -270,10 +270,10 @@ public final class Hands extends JavaPlugin implements Listener {
       case "take" -> take(p, at(p, q), str(q, "item") == null ? null : mat(str(q, "item")), num(q, "count", 2304));
       case "eat" -> eat(p, str(q, "item"));
       case "drop" -> drop(p, mat(str(q, "item")), num(q, "count", 1));
-      case "attack" -> attack(p, num(q, "id", -1));
+      case "attack" -> attack(p, which(q));
       case "click" -> click(p, str(q, "item"));
       case "release" -> { nms(p).releaseUsingItem(); yield new JsonObject(); }
-      case "touch" -> touch(p, creature(p, num(q, "id", -1)), str(q, "item"));
+      case "touch" -> touch(p, creature(p, which(q)), str(q, "item"));
       case "open" -> open(p, q);
       case "menu" -> menu(p);
       case "slot" -> slot(p, q.get("n").getAsInt(), str(q, "how"));
@@ -296,6 +296,8 @@ public final class Hands extends JavaPlugin implements Listener {
     if (!q.has(k) || q.get(k).isJsonNull()) return d;
     int n = q.get(k).getAsInt(); if (n < 1) throw new No(k + " must be at least 1"); return Math.min(n, 2304);
   }
+  /** the number of a creature, which has no upper end: the server counts on for as long as it runs */
+  static int which(JsonObject q) { return q.has("id") && !q.get("id").isJsonNull() ? q.get("id").getAsInt() : -1; }
   static String id(Block b) { return b.getType().getKey().getKey(); }
   static String id(ItemStack s) { return s.getType().getKey().getKey(); }
   static Material mat(String s) {
@@ -710,7 +712,7 @@ public final class Hands extends JavaPlugin implements Listener {
     JsonObject o = new JsonObject(); o.addProperty("touched", e.getType().getKey().getKey()); if (p.getVehicle() == e) o.addProperty("riding", true); return o;
   }
   private JsonObject open(Player p, JsonObject q) {
-    if (q.has("id")) return touch(p, creature(p, num(q, "id", -1)), null);
+    if (q.has("id")) return touch(p, creature(p, which(q)), null);
     Block b = at(p, q); ServerPlayer s = nms(p);
     if (b.getLocation().add(.5, .5, .5).distance(p.getEyeLocation()) > 5) throw new No("too far to open; walk closer");
     boolean sneak = s.isShiftKeyDown(); s.setShiftKeyDown(false);
