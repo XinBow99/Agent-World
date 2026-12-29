@@ -119,8 +119,8 @@ public final class City extends JavaPlugin implements CommandExecutor, org.bukki
     World w = Bukkit.getWorlds().get(0);
     if (!(w.getGenerator() instanceof Gen)) { who.sendMessage("this world is not the city"); return true; }
     if (a.length > 0 && !a[0].matches("\\d+")) {
-      if (Fate.KINDS.contains(a[0])) who.sendMessage(fate.start(a[0], a.length > 1 && a[1].equals("now")) ? a[0] + " is on its way" : "not now: something is going on already, or nobody is here to see it");
-      else if (a[0].equals("stop")) { fate.stop(); who.sendMessage("stopped"); } else who.sendMessage(fate.state() + ". Say: city " + String.join(" | ", Fate.KINDS) + " (and now, to skip the warning) | stop | fate, or a number");
+      if (Fate.KINDS.contains(a[0])) who.sendMessage(fate.start(a[0], a.length > 1 && a[1].equals("now")) ? a[0] + " is on its way" : "not now: that is going on already, or nobody is here to see it");
+      else if (a[0].equals("stop") && a.length > 1) who.sendMessage(fate.stop(a[1]) ? a[1] + " stopped" : "that is not going on"); else if (a[0].equals("stop")) { fate.stop(); who.sendMessage("stopped"); } else who.sendMessage(fate.state() + ". Say: city " + String.join(" | ", Fate.KINDS) + " (and now, to skip the warning) | stop (all, or one of them) | fate, or a number");
       return true;
     }
     int far = 500; try { far = Math.min(3000, Integer.parseInt(a[0])); } catch (RuntimeException e) { /* as it is */ }
