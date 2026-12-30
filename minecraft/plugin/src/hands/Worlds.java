@@ -142,12 +142,14 @@ final class Worlds implements Listener, TabExecutor {
   @EventHandler(ignoreCancelled = true) public void portal(PlayerPortalEvent e) { if (e.getFrom().getWorld().equals(second)) e.setCancelled(true); }
   @EventHandler(ignoreCancelled = true) public void portal(EntityPortalEvent e) { if (e.getFrom().getWorld().equals(second)) e.setCancelled(true); }
 
-  // ---- words stay in the world where they are said, but for those they call by name ----
-  private static final java.util.regex.Pattern CALL = java.util.regex.Pattern.compile("[@＠]([A-Za-z][A-Za-z0-9_]{1,15})");
+  // ---- words stay in the world where they are said, but for those they call by name, or @all ----
+  private static final java.util.regex.Pattern CALL = java.util.regex.Pattern.compile("[@＠]([A-Za-z][A-Za-z0-9_]{1,15}|大家)");
+  private static final Set<String> ALL = Set.of("all", "everyone", "大家");
   @EventHandler(ignoreCancelled = true) public void chat(AsyncChatEvent e) {
     if (second == null) return; Player p = e.getPlayer(); String r = room(p); Set<String> to = new HashSet<>(); long now = System.currentTimeMillis();
     var m = CALL.matcher(PlainTextComponentSerializer.plainText().serialize(e.message())); while (m.find()) to.add(m.group(1).toLowerCase(Locale.ROOT));
     Said last = said.get(p.getUniqueId()); if (agent.test(p) && last != null && now - last.at < 1000) to.addAll(last.to); said.put(p.getUniqueId(), new Said(now, to)); // what an agent says may take several lines
+    if (!Collections.disjoint(to, ALL)) return;
     e.viewers().removeIf((Audience a) -> a instanceof Player o && !room(o).equals(r) && !to.contains(o.getName().toLowerCase(Locale.ROOT)));
   }
   @EventHandler(priority = EventPriority.HIGHEST) public void death(PlayerDeathEvent e) {

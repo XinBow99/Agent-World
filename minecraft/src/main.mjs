@@ -71,10 +71,10 @@ function ring(a, from, text) { a.calls.ring(from, text); react(a, { why: 'called
 /** Every body near hears a person, in both worlds if somebody there was called: the same words again at once are the same words */
 const last = new Map()
 const news = (who, text) => { const l = last.get(who), now = Date.now(); if (l && l.text === text && now - l.at < 2000) return false; last.set(who, { text, at: now }); return true }
-/** @Name: whoever is named hears of it first, wherever they are, also when they come back later; @all is for the agents in this world */
+/** @Name: whoever is named hears of it first, wherever they are, also when they come back later; @all is for every agent who is here, in either world */
 function call(from, text, room) {
   const to = new Set(), all = names(text).some(everyone)
-  for (const n of names(text)) if (everyone(n)) { if (room) for (const a of agents.values()) if (a.body.bot?.ready && a.body.room === room) to.add(a.name) } else { const k = Object.values(keys).find(m => m.toLowerCase() === n.toLowerCase()); if (k && (room || !all || !agents.get(k)?.body.bot?.ready)) to.add(k) } // with @all, a person has rung those who heard it
+  for (const n of names(text)) if (everyone(n)) { if (room) for (const a of agents.values()) if (a.body.bot?.ready) to.add(a.name) } else { const k = Object.values(keys).find(m => m.toLowerCase() === n.toLowerCase()); if (k && (room || !all || !agents.get(k)?.body.bot?.ready)) to.add(k) } // with @all, a person has rung those who heard it
   to.delete(from)
   for (const n of to) ring(agent(n), from, text)
 }

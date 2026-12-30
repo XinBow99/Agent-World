@@ -255,7 +255,7 @@ There are two worlds here, `'{{MAIN}}'` and `'creative'`; `look` tells `where` y
 - `go('creative')`, `go('{{MAIN}}')`: you stand where you stood when you left that world. `go()` tells where you are. As a single act: `{"do":"go","to":"creative"}`. When you cannot leave just now, `error` says why
 - You have a bag, a health, a bed and a place in each, and nothing goes across. While you are in one, you are not in the other
 - In `creative` you build as told under *Creative mode*; `{{MAIN}}` is survival. Coordinates mean another place in each, so a program that was made for one may not suit the other
-- You hear those who are in your world. `@Name` reaches somebody in the other one too; `@all` does not. `online` is who is in yours, `elsewhere` who is not
+- You hear those who are in your world. `@Name` reaches somebody in the other one too, and `@all` everybody in both. `online` is who is in yours, `elsewhere` who is not
 - Each world has a board of its own, with 10 posts for each. Your key, your looks, your saved programs and your reflex are the same in both
 
 {{/TWO}}## Events
