@@ -9,6 +9,7 @@ import { film, photo, reel } from './camera.mjs'
 import * as skins from './skin.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
+import { Exchange, LIST } from './stocks.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -23,6 +24,10 @@ const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nob
 const signed = load('skins.json', {})          // what a skin looks like -> as Mojang signed it, so an old one costs nothing
 const dressed = new Map()                    // name -> when it last had a new one signed
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
+// STOCKS=1 opens an exchange with pretend money and real prices; a list of symbols instead of 1 says what is traded there
+const { STOCKS } = process.env, exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6,
+  list: STOCKS === '1' ? LIST : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
+if (exchange) setInterval(() => exchange.tick(), 15e3)
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const SPEED = Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0, talks = new Map()
@@ -32,7 +37,7 @@ const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
   'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky', 'go']
-const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event'] // these need no hands
+const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'stocks'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'tp', 'land']
 
 function agent(name) {
@@ -117,6 +122,7 @@ async function skin(a, q) {
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
+  if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); return exchange.act(a.name, q) }
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const work = () => hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
     let r
@@ -279,7 +285,7 @@ async function show(req, res, file) {
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
 // skill.md marks what only holds where there are two worlds, and its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
-const advice = text => text.replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
+const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
@@ -289,6 +295,9 @@ const srv = http.createServer(async (req, res) => {
       return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
+    if (req.method === 'GET' && path === '/stocks' && exchange) { // for people to look at
+      return send(200, exchange.ranks().map((r, i) => `${i + 1}. ${r.name}  ${Math.round(r.worth).toLocaleString('en-US')}  ${r.change > 0 ? '+' : ''}${r.change}%  (${r.since})`).join('\n') || '還沒有人開戶', 'text/plain; charset=utf-8')
+    }
     if (req.method !== 'POST') return send(404, { ok: false, error: 'read /skill.md' })
     const q = await body(req)
     if (path === '/join') {
