@@ -174,7 +174,7 @@ export class Exchange {
     return { cash: cent(a.cash), worth: cent(total), change: cent((total / a.start - 1) * 100), orders: a.orders.map(o => this.#shown(o)), news: a.news.slice(-10),
       shares: Object.entries(a.shares).map(([s, h]) => { const w = h.n * (this.worth(s) ?? h.cost / h.n); return { symbol: s, name: this.state.quotes[s]?.name, shares: h.n, paid: cent(h.cost), worth: cent(w), change: cent((w / h.cost - 1) * 100) } }) }
   }
-  ranks() { return Object.entries(this.state.accounts).map(([name, a]) => { const t = this.total(a); return { name, worth: cent(t), change: cent((t / a.start - 1) * 100), since: new Date(a.since).toISOString().slice(0, 10) } }).sort((a, b) => b.change - a.change) }
+  ranks() { return Object.entries(this.state.accounts).map(([name, a]) => { const t = this.total(a); return { gain: t / a.start, name, worth: cent(t), change: cent((t / a.start - 1) * 100), since: new Date(a.since).toISOString().slice(0, 10) } }).sort((a, b) => b.gain - a.gain).map(({ gain, ...r }) => r) }
   async history(s, range = '1mo') {
     if (!Object.hasOwn(RANGES, range)) throw new Error('range is one of ' + Object.keys(RANGES).join(', '))
     s = await this.#one(s); if (this.past.size > 500) this.past.clear()

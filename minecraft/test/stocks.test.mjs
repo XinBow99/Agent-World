@@ -94,3 +94,6 @@ test('an answer the source kept for minutes does not turn the clock back', async
   const w = world(); w.age = 200; w.live = false; w.prices['2330.TW'][1] = T - 100e3; await w.act('A', 'mine'); await w.act('A', 'buy', { symbol: '2330', shares: 1 }); w.t += 2 * MIN; await w.x.tick(); assert.equal((await w.act('A', 'mine')).orders.length, 1); assert.equal(w.x.now(), w.t)
 })
 test('0.03% if the host says nothing', () => assert.equal(new Exchange().fee, 0.0003))
+test('a hair ahead is ahead', async () => {
+  const w = world(); for (const n of ['A', 'B', 'C']) await w.act(n, 'mine'); w.x.state.accounts.C.cash += 1; const r = (await w.act('A', 'ranks')).ranks; assert.equal(r[0].name, 'C'); assert.deepEqual(Object.keys(r[0]), ['name', 'worth', 'change', 'since'])
+})
