@@ -10,6 +10,7 @@ import * as skins from './skin.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 import { Exchange } from './stocks.mjs'
+import { Bots } from './bots.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -29,7 +30,8 @@ const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STO
 const MOST = +process.env.STOCKS_LEVERAGE >= 1 ? +process.env.STOCKS_LEVERAGE : 100 // times one's own money
 const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()), shout: news => tellAll(news),
   list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
-if (exchange) setInterval(() => exchange.tick(), 15e3)
+const bots = exchange && new Bots({ exchange, state: load('bots.json', {}), save: s => save('bots.json', s), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) })
+if (exchange) { setInterval(() => exchange.tick(), 15e3); setInterval(() => bots.tick().catch(e => console.error('bots:', e.message)), 60e3) }
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const SPEED = Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0, talks = new Map()
@@ -135,7 +137,7 @@ async function skin(a, q) {
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
-  if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); return exchange.act(a.name, q) }
+  if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); if (q.how === 'bot') { const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code; if (q.title && code === undefined) throw new Error('no such program'); return bots.set(a.name, { ...q, code }) } return exchange.act(a.name, q) }
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const work = () => hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
     let r

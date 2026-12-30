@@ -5,7 +5,7 @@ const TAIPEI = [['https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_AVG_AL
 const PLACES = ['TAI', 'TWO', 'NMS', 'NGM', 'NCM', 'NYQ', 'ASE', 'PCX', 'BTS'] // the exchanges of Taiwan and the United States, without what is dealt over the counter
 const NAMES = { '2330.TW': '台積電', '2317.TW': '鴻海', '2454.TW': '聯發科', '2308.TW': '台達電', '2412.TW': '中華電', '2881.TW': '富邦金', '2882.TW': '國泰金', '2603.TW': '長榮', '3008.TW': '大立光', '1301.TW': '台塑', '0050.TW': '元大台灣50', '0056.TW': '元大高股息' }
 export const LIST = [...Object.keys(NAMES), 'AAPL', 'NVDA', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'AMD', 'MU', 'NFLX', 'JPM', 'KO', 'SPY', 'QQQ']
-const RANGES = { '1d': '5m', '5d': '30m', '1mo': '1d', '6mo': '1d', '1y': '1d' }
+const RANGES = { minutes: '1m', '1d': '5m', '5d': '30m', '1mo': '1d', '6mo': '1d', '1y': '1d' }
 export const ORDERS = 20, KINDS = 50, PART = 0.01 // an order is at most this part of what was traded that day, all of one's own together: nobody buys a million of what hardly anybody sells
 const MIN = 60e3, HOUR = 60 * MIN, KEEP = 30 * 24 * HOUR
 const cent = n => Math.round(n * 100) / 100
@@ -35,10 +35,12 @@ export class Exchange {
   }
   // ---- prices ----
   open(s) { const q = this.state.quotes[s], t = this.now(); return !!q && t >= q.from && t < q.to }
+  /** whether a market is open */
+  live() { return Object.keys(this.state.quotes).some(s => s !== RATE && this.open(s)) }
   /** prices are asked for when somebody wants them: every minute while a market is open, or was until half an hour ago for a slow feed, else every ten */
   async refresh() {
     const t = this.clock(), live = Object.values(this.state.quotes).some(q => q.currency && this.now() >= q.from && this.now() < q.to + HOUR / 2)
-    const wait = this.fails ? Math.min(MIN * 2 ** (this.fails - 1), HOUR / 2) : live || !Object.keys(this.state.quotes).length ? MIN : 10 * MIN
+    const wait = this.fails ? Math.min(MIN * 2 ** (this.fails - 1), HOUR / 2) : live || !Object.keys(this.state.quotes).length ? MIN - 10e3 : 10 * MIN
     if (this.asking) return this.asking
     if (this.tried && t - this.tried < wait) return
     this.tried = t
@@ -217,8 +219,8 @@ export class Exchange {
   async history(s, range = '1mo') {
     if (!Object.hasOwn(RANGES, range)) throw new Error('range is one of ' + Object.keys(RANGES).join(', '))
     s = await this.#one(s); if (this.past.size > 500) this.past.clear()
-    const key = s + ' ' + range, old = this.past.get(key); if (old && this.clock() - old.at < (range === '1d' ? 1 : 5) * MIN) return old.is
-    const is = Promise.resolve().then(() => this.#ask(`v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${RANGES[range]}`)).then(j => {
+    const key = s + ' ' + range, old = this.past.get(key); if (old && this.clock() - old.at < (['minutes', '1d'].includes(range) ? 1 : 5) * MIN) return old.is
+    const is = Promise.resolve().then(() => this.#ask(`v8/finance/chart/${encodeURIComponent(s)}?range=${range === 'minutes' ? '1d' : range}&interval=${RANGES[range]}`)).then(j => {
       const r = j.chart?.result?.[0], q = r?.indicators?.quote?.[0]; if (!r?.timestamp) throw new Error('no prices of the past just now')
       return { symbol: s, currency: r.meta.currency, prices: r.timestamp.map((t, i) => ({ at: new Date(t * 1000).toISOString(), open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i], volume: q.volume[i] })).filter(p => p.close != null).map(p => { for (const k of ['open', 'high', 'low', 'close']) p[k] = cent(p[k]); return p }) }
     })

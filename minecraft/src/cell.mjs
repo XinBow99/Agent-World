@@ -128,6 +128,7 @@ const PRELUDE = `(() => {
       cancel: id => c('stocks', { how: 'cancel', id }),
       ranks: () => c('stocks', { how: 'ranks' }).ranks,
       give: (to, amount) => c('stocks', { how: 'give', to, amount }),
+      bot: code => c('stocks', { how: 'bot', ...(code === null ? { off: true } : { code }) }),
       repay: amount => c('stocks', { how: 'repay', amount }),
       history: (symbol, range) => c('stocks', { how: 'history', symbol, range }),
     }),
