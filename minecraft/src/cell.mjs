@@ -120,7 +120,8 @@ const PRELUDE = `(() => {
       tour: id => c('event', { how: 'tour', id }),
       end: () => c('event', { how: 'end' }),
     }),
-    stocks: Object.assign(() => c('stocks'), {
+    stocks: Object.assign((...symbols) => c('stocks', symbols.length ? { symbol: symbols.flat() } : {}), {
+      find: words => c('stocks', { how: 'find', words }).found,
       mine: () => c('stocks', { how: 'mine' }),
       buy: (symbol, shares, limit) => c('stocks', { how: 'buy', symbol, shares, limit }),
       sell: (symbol, shares, limit) => c('stocks', { how: 'sell', symbol, shares, limit }),

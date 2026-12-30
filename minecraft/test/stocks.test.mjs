@@ -3,18 +3,20 @@ import assert from 'node:assert/strict'
 import { Exchange, symbol } from '../src/stocks.mjs'
 const MIN = 60e3, DAY = 24 * 60 * MIN, T = Date.parse('2027-01-04T02:00:00Z') // a Monday, 10:00 in Taipei
 /** a source of prices that says what the test wants */
-function world({ cash = 1e6, state } = {}) {
+function world({ cash = 1e6, state, list = ['2330', 'NVDA'] } = {}) {
   const w = { t: T, prices: { '2330.TW': [100, T - 1000], NVDA: [10, T - DAY], 'TWD=X': [30, T] }, events: {}, down: false, asked: 0, heard: [], skew: 0 }
   const get = async url => {
-    w.asked++; if (w.down) return { ok: false, status: 429 }
-    const u = new URL(url), headers = new Headers({ date: new Date(w.t + w.skew).toUTCString() })
+    w.asked++; if (/twse|tpex/.test(url)) return w.down ? { ok: false } : { ok: true, json: async () => url.includes('twse') ? [{ Code: '2603', Name: '長榮' }, { Code: '030329', Name: '長榮航富邦64購01' }] : [{ SecuritiesCompanyCode: '6488', CompanyName: '環球晶' }] }
+    if (w.down) return { ok: false, status: 429 }
+    const u = new URL(url); if (u.pathname.includes('/search')) return { ok: true, json: async () => ({ quotes: [{ symbol: 'GME', exchange: 'NYQ', quoteType: 'EQUITY', shortname: 'GameStop' }, { symbol: 'GME.F', exchange: 'FRA', quoteType: 'EQUITY' }] }) }
+    const headers = new Headers({ date: new Date(w.t + w.skew - (w.age ?? 0) * 1000).toUTCString(), age: String(w.age ?? 0) })
     if (u.pathname.includes('/chart/')) return { ok: true, headers, json: async () => ({ chart: { result: [{ meta: { currency: 'TWD' }, events: w.events[decodeURIComponent(u.pathname.split('/').pop())] ?? {}, timestamp: [T / 1000, T / 1000 + 60], indicators: { quote: [{ open: [1, null], high: [2, null], low: [1, null], close: [1.234, null], volume: [5, null] }] } }] } }) }
     const all = u.searchParams.get('symbols').split(','); assert.ok(all.length <= 20)
-    return { ok: true, headers, json: async () => ({ spark: { result: all.filter(s => w.prices[s]).map(s => { const [p, at] = w.prices[s], us = s === 'NVDA', from = us ? T + 12.5 * 60 * MIN : T - 60 * MIN; return { symbol: s, response: [{ meta: { currency: s === 'TWD=X' ? 'TWD' : us ? 'USD' : 'TWD', regularMarketPrice: p, previousClose: p, regularMarketTime: at / 1000, currentTradingPeriod: { regular: { start: from / 1000, end: (from + (us ? 6.5 : 4.5) * 60 * MIN) / 1000 } } } }] } }) } }) }
+    return { ok: true, headers, json: async () => ({ spark: { result: all.filter(s => w.prices[s]).map(s => { const [p, at] = w.prices[s], us = s === 'NVDA', from = us ? T + 12.5 * 60 * MIN : T - 60 * MIN; return { symbol: s, response: [{ meta: { currency: us ? 'USD' : 'TWD', instrumentType: s === 'BTC-USD' ? 'CRYPTOCURRENCY' : 'EQUITY', exchangeName: us ? 'NMS' : s === 'BTC-USD' ? 'CCC' : s.endsWith('.TWO') ? 'TWO' : 'TAI', regularMarketVolume: w.volume?.[s] ?? 1e9, regularMarketPrice: p, previousClose: p, regularMarketTime: at / 1000, currentTradingPeriod: { regular: { start: from / 1000, end: (from + (us ? 6.5 : 4.5) * 60 * MIN) / 1000 } } } }] } }) } }) }
   }
-  w.x = new Exchange({ state, cash, get, now: () => w.t, tell: (n, s) => w.heard.push(n + ': ' + s), list: ['2330', 'NVDA'] })
+  w.x = new Exchange({ state, cash, get, now: () => w.t, tell: (n, s) => w.heard.push(n + ': ' + s), list, pace: 0, fee: 0.0015 })
   w.act = (n, how, q) => w.x.act(n, { how, ...q }); w.price = (s, p) => { w.prices[s] = [p, w.t] }
-  w.pass = async ms => { w.t += ms; for (const s in w.prices) if (w.live !== false) w.prices[s][1] = s === 'NVDA' ? w.prices[s][1] : w.t; await w.x.tick() }
+  w.pass = async ms => { w.t += ms; for (const s in w.prices) if (w.live !== false) w.prices[s][1] = s === 'NVDA' ? w.prices[s][1] : w.t; await w.x.tick(); await w.x.booking }
   return w
 }
 test('an order is filled at the first price made after it, not at the one that was seen', async () => {
@@ -47,7 +49,7 @@ test('dividends and splits go to who had the shares before, once, also when the 
   const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 11 }); await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 1 }); await w.pass(2 * MIN); const { cash } = await w.act('A', 'mine')
   const ex = T + DAY - 60 * MIN; w.t = T + DAY; w.price('2330.TW', 50); await w.act('B', 'buy', { symbol: '2330', shares: 3 }); await w.pass(2 * MIN) // B comes after
   w.events['2330.TW'] = { dividends: { a: { amount: 2, date: ex / 1000 } }, splits: { b: { numerator: 3, denominator: 2, date: ex / 1000 } } }
-  for (let i = 0; i < 3; i++) await w.pass(7 * 60 * MIN), await w.x.refresh()
+  for (let i = 0; i < 3; i++) await w.pass(7 * 60 * MIN), await w.x.refresh(), await w.x.booking
   const a = await w.act('A', 'mine'), b = await w.act('B', 'mine'); assert.equal(a.shares[0].shares, 16); assert.equal(a.cash, cash + 22 + 25); assert.equal(a.orders.length, 0); assert.equal(b.shares[0].shares, 3)
 })
 test('when the source is silent the old prices stay, nothing is filled, and it is asked less and less', async () => {
@@ -66,4 +68,29 @@ test('it goes on after a restart, and ranks by gain', async () => {
   const w = world(); await w.act('A', 'mine'); await w.act('B', 'buy', { symbol: '2330.tw', shares: 1000 }); await w.pass(2 * MIN); w.prices['2330.TW'][0] = 200; await w.pass(2 * MIN); await w.x.refresh()
   const v = world({ state: JSON.parse(JSON.stringify(w.x.state)) }); v.down = true; const r = (await v.act('A', 'ranks')).ranks; assert.deepEqual(r.map(x => x.name), ['B', 'A']); assert.equal(r[0].change, 9.99)
 })
-test('the past', async () => { const w = world(), h = await w.act('A', 'history', { symbol: '2330' }); assert.deepEqual(h.prices.length, 1); assert.equal(h.prices[0].close, 1.23); await assert.rejects(w.act('A', 'history', { symbol: '2330', range: 'constructor' }), /range is one of/); assert.equal(symbol(' 0050 '), '0050.TW') })
+test('the past', async () => { const w = world(), h = await w.act('A', 'history', { symbol: '2330' }); assert.deepEqual(h.prices.length, 1); assert.equal(h.prices[0].close, 1.23); await assert.rejects(w.act('A', 'history', { symbol: '2330', range: 'constructor' }), /range is one of/); assert.equal(symbol(' brk.b '), 'BRK-B') })
+test('the whole market: a number of Taiwan on either exchange, nothing that is not a share', async () => {
+  const w = world({ list: null }); Object.assign(w.prices, { '6488.TWO': [500, T], 'BTC-USD': [9, T] })
+  const r = await w.act('A', 'all', { symbol: ['6488', 'btc-usd', 'NOPE', 'nvda'] }); assert.deepEqual(r.stocks.map(s => s.symbol), ['6488.TWO', 'NVDA']); assert.deepEqual(r.unknown, ['BTC-USD', 'NOPE'])
+  const n = w.asked; await w.act('A', 'all', { symbol: 'NOPE' }); assert.equal(w.asked, n, 'what is not there is not asked for again at once')
+  await w.act('A', 'buy', { symbol: '6488', shares: 2 }); await w.pass(2 * MIN); assert.equal((await w.act('A', 'mine')).shares[0].symbol, '6488.TWO')
+  await w.pass(3 * 60 * MIN); await w.act('B', 'mine'); assert.ok(w.x.state.quotes['6488.TWO'], 'what is held is kept'); await assert.rejects(w.act('A', 'buy', { symbol: 'NOPE', shares: 1 }), /stocks.find/)
+})
+test('of what is hardly traded only a little can be had, also in pieces', async () => {
+  const w = world({ list: null }); w.volume = { '2330.TW': 1000 }; for (let i = 0; i < 3; i++) await w.act('A', 'buy', { symbol: '2330', shares: 5 }); await w.pass(2 * MIN)
+  let m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 10); assert.match(m.orders[0].waits, /more than 1% of the 1000/); w.volume['2330.TW'] = 1500; await w.pass(2 * MIN); m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 15); assert.equal(m.orders.length, 0)
+})
+test('twenty different stocks, and many questions in a row are not all let through at once', async () => {
+  const w = world({ list: null }); for (let i = 0; i < 21; i++) w.prices[`${3000 + i}.TW`] = [10, T]
+  for (let i = 0; i < 20; i++) { await w.act('A', 'buy', { symbol: String(3000 + i), shares: 1 }); if (i === 9) await w.pass(2 * MIN) }
+  await assert.rejects(w.act('A', 'buy', { symbol: '3020', shares: 1 }), /20 different/); await w.pass(2 * MIN); await w.act('A', 'buy', { symbol: '3000', shares: 1 })
+  const all = await Promise.allSettled(Array.from({ length: 60 }, (_, i) => w.act('A', 'all', { symbol: 'X' + i }))); assert.ok(all.some(r => /too many/.test(r.reason?.message)))
+})
+test('companies by name', async () => {
+  const w = world({ list: null }); assert.deepEqual((await w.act('A', 'find', { words: '長榮' })).found, [{ symbol: '2603.TW', name: '長榮' }]); assert.deepEqual((await w.act('A', 'find', { words: 'game' })).found.map(f => f.symbol), ['GME']); await assert.rejects(w.act('A', 'find', {}), /find what/)
+  const o = world(); await o.act('A', 'mine'); assert.deepEqual((await o.act('A', 'find', { words: '23' })).found.map(f => f.symbol), ['2330.TW']); assert.deepEqual((await o.act('A', 'all', { symbol: 'GME' })).unknown, ['GME'])
+})
+test('an answer the source kept for minutes does not turn the clock back', async () => {
+  const w = world(); w.age = 200; w.live = false; w.prices['2330.TW'][1] = T - 100e3; await w.act('A', 'mine'); await w.act('A', 'buy', { symbol: '2330', shares: 1 }); w.t += 2 * MIN; await w.x.tick(); assert.equal((await w.act('A', 'mine')).orders.length, 1); assert.equal(w.x.now(), w.t)
+})
+test('0.03% if the host says nothing', () => assert.equal(new Exchange().fee, 0.0003))

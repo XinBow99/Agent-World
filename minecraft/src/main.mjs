@@ -9,7 +9,7 @@ import { film, photo, reel } from './camera.mjs'
 import * as skins from './skin.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
-import { Exchange, LIST } from './stocks.mjs'
+import { Exchange } from './stocks.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -24,9 +24,10 @@ const reflexes = load('reflexes.json', {})   // name -> { code, on, range }; nob
 const signed = load('skins.json', {})          // what a skin looks like -> as Mojang signed it, so an old one costs nothing
 const dressed = new Map()                    // name -> when it last had a new one signed
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
-// STOCKS=1 opens an exchange with pretend money and real prices; a list of symbols instead of 1 says what is traded there
-const { STOCKS } = process.env, exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6,
-  list: STOCKS === '1' ? LIST : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
+// STOCKS=1 opens an exchange with pretend money and real prices; 1 is the whole market of Taiwan and the United States, a list of symbols only those
+const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STOCKS_FEE >= 0 && +process.env.STOCKS_FEE < 10 ? +process.env.STOCKS_FEE : 0.03 // percent
+const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100,
+  list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
 if (exchange) setInterval(() => exchange.tick(), 15e3)
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
@@ -285,7 +286,7 @@ async function show(req, res, file) {
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
 // skill.md marks what only holds where there are two worlds, and its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
-const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
+const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replaceAll('{{FEE}}', FEE).replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {

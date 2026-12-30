@@ -1,26 +1,35 @@
 // An exchange with pretend money and the real prices of Taiwan and New York.
 // An order is filled at the first price made after it was given, so neither a slow feed nor a faster one of one's own is worth anything.
 const YAHOO = 'https://query1.finance.yahoo.com/', RATE = 'TWD=X'
+const TAIPEI = [['https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_AVG_ALL', 'Code', 'Name', '.TW'], ['https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes', 'SecuritiesCompanyCode', 'CompanyName', '.TWO']]
+const PLACES = ['TAI', 'TWO', 'NMS', 'NGM', 'NCM', 'NYQ', 'ASE', 'PCX', 'BTS'] // the exchanges of Taiwan and the United States, without what is dealt over the counter
 const NAMES = { '2330.TW': '台積電', '2317.TW': '鴻海', '2454.TW': '聯發科', '2308.TW': '台達電', '2412.TW': '中華電', '2881.TW': '富邦金', '2882.TW': '國泰金', '2603.TW': '長榮', '3008.TW': '大立光', '1301.TW': '台塑', '0050.TW': '元大台灣50', '0056.TW': '元大高股息' }
 export const LIST = [...Object.keys(NAMES), 'AAPL', 'NVDA', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'AMD', 'MU', 'NFLX', 'JPM', 'KO', 'SPY', 'QQQ']
 const RANGES = { '1d': '5m', '5d': '30m', '1mo': '1d', '6mo': '1d', '1y': '1d' }
-export const FEE = 0.0015, ORDERS = 20
+export const ORDERS = 20, KINDS = 20, PART = 0.01 // an order is at most this part of what was traded that day, all of one's own together: nobody buys a million of what hardly anybody sells
 const MIN = 60e3, HOUR = 60 * MIN, KEEP = 30 * 24 * HOUR
 const cent = n => Math.round(n * 100) / 100
-/** '2330' is '2330.TW'; what stands on the list may be written in any case */
-export const symbol = s => { s = String(s ?? '').trim().toUpperCase(); return /^\d{4,6}[A-Z]?$/.test(s) ? s + '.TW' : s }
+/** in any case, and BRK.B is BRK-B */
+export const symbol = s => String(s ?? '').trim().toUpperCase().slice(0, 20).replace(/^([A-Z]+)\.([A-Z])$/, '$1-$2')
+const code = s => /^\d{4,6}[A-Z]?$/.test(s) // of Taiwan, without its exchange
 
 export class Exchange {
   /** state: what was saved; save(state): keep it; tell(name, text): what an agent hears */
-  constructor({ state, save = () => {}, tell = () => {}, cash = 1e6, list = LIST, get = fetch, now = Date.now } = {}) {
-    Object.assign(this, { save, tell, cash, get, clock: now, skew: 0, tried: 0, fails: 0, asking: null, past: new Map(), checked: new Map() })
-    this.list = [...new Set(list.map(symbol))]
+  constructor({ state, save = () => {}, tell = () => {}, cash = 1e6, fee = 0.0003, list = null, get = fetch, now = Date.now, pace = 1000 } = {}) {
+    Object.assign(this, { save, tell, cash, fee, get, clock: now, skew: 0, tried: 0, fails: 0, asking: null, past: new Map(), checked: new Map(), seen: new Map(), none: new Map(), pace, line: Promise.resolve(), waiting: 0, names: null })
+    this.only = list && [...new Set(list.map(symbol))].map(s => code(s) ? s + '.TW' : s); this.list = this.only ?? LIST // with a list, only that is traded; without, the whole market is, and LIST is what one sees first
     this.state = state?.accounts ? state : { began: now(), accounts: {}, quotes: {}, events: {}, n: 0 }
   }
   now() { return this.clock() + this.skew }
-  async #ask(path) {
+  /** one question after the other, a second apart: whoever looks through the whole market waits, and the source stays friendly */
+  #ask(path) {
+    if (this.waiting >= 40) throw new Error('too many are asking for prices just now; wait a little')
+    this.waiting++; const r = this.line.then(() => this.#fetchJson(path)).finally(() => { this.waiting-- })
+    this.line = r.catch(() => {}).then(() => this.pace && new Promise(ok => setTimeout(ok, this.pace))); return r
+  }
+  async #fetchJson(path) {
     const r = await this.get(YAHOO + path, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15e3) })
-    const d = Date.parse(r.headers?.get?.('date') ?? ''); if (d && Math.abs(d - this.clock()) > 5e3) this.skew = d - this.clock(); else if (d) this.skew = 0 // a clock that is wrong here must not fill orders with prices from before them
+    const d = Date.parse(r.headers?.get?.('date') ?? '') + (+r.headers?.get?.('age') || 0) * 1000; if (d && Math.abs(d - this.clock()) > 5e3) this.skew = d - this.clock(); else if (d) this.skew = 0 // a clock that is wrong here must not fill orders with prices from before them
     if (!r.ok) throw new Error('the source of the prices answered ' + r.status)
     return r.json()
   }
@@ -36,20 +45,49 @@ export class Exchange {
     return this.asking = this.#fetch().then(() => { this.fails = 0 }, e => { this.fails++; this.trouble = e.message }).finally(() => { this.asking = null })
   }
   async #fetch() {
-    const all = [...new Set([...this.list, ...this.held()]), RATE]
-    for (let i = 0; i < all.length; i += 20) {
-      const j = await this.#ask(`v7/finance/spark?symbols=${all.slice(i, i + 20).map(encodeURIComponent)}&range=1d&interval=1d`)
+    const t = this.clock(); for (const [s, at] of this.seen) if (t - at > HOUR / 2) this.seen.delete(s)
+    const keep = new Set([...this.list, ...this.held(), ...this.seen.keys(), RATE])
+    for (const s in this.state.quotes) if (!keep.has(s)) delete this.state.quotes[s]
+    await this.#prices([...keep]); this.settle(); this.booking ??= this.#book().finally(() => { this.booking = null })
+  }
+  async #prices(all) {
+    for (let i = 0; i < all.length; i += 20) { // the source keeps an answer for up to five minutes; with the time in it, each question is a new one
+      const j = await this.#ask(`v7/finance/spark?symbols=${all.slice(i, i + 20).map(encodeURIComponent)}&range=1d&interval=1d&at=${Math.floor(this.clock() / 1000)}`)
       for (const { symbol: s, response } of j.spark?.result ?? []) {
         const m = response?.[0]?.meta, p = m?.currentTradingPeriod?.regular, time = m?.regularMarketTime * 1000
         if (!(m?.regularMarketPrice > 0) || !time || !p) continue
-        if (s !== RATE && !['TWD', 'USD'].includes(m.currency)) continue
+        if (s !== RATE && (!PLACES.includes(m.exchangeName) || !['TWD', 'USD'].includes(m.currency) || !['EQUITY', 'ETF'].includes(m.instrumentType))) continue
         if (time < this.state.quotes[s]?.time) continue // never back in time
-        this.state.quotes[s] = { price: m.regularMarketPrice, before: m.previousClose ?? m.chartPreviousClose, time, from: p.start * 1000, to: p.end * 1000, ...(s === RATE ? {} : { currency: m.currency, name: NAMES[s] ?? m.shortName ?? s }) }
+        this.state.quotes[s] = { price: m.regularMarketPrice, before: m.previousClose ?? m.chartPreviousClose, time, from: p.start * 1000, to: p.end * 1000, ...(s === RATE ? {} : { currency: m.currency, volume: m.regularMarketVolume ?? 0, name: this.names?.get(s) ?? NAMES[s] ?? m.shortName ?? s }) }
       }
     }
-    for (const s of this.held()) await this.#events(s).catch(e => { this.trouble = e.message })
-    this.settle()
   }
+  /** what somebody names, by the symbol it has here; a number of Taiwan is looked for on both exchanges */
+  async look(list) {
+    const asked = [...new Set(list.map(symbol))].filter(Boolean), t = this.clock(), forms = s => code(s) ? [s + '.TW', s + '.TWO'] : [s], here = s => forms(s).find(f => this.state.quotes[f]?.currency)
+    if (asked.length > 10) throw new Error('10 symbols at a time')
+    if (!this.only) {
+      const none = asked.filter(s => !here(s) && !(t - this.none.get(s) < 10 * MIN) && /^[A-Z0-9][A-Z0-9.-]*$/.test(s))
+      if (none.length) { await this.#prices(none.flatMap(forms)); if (this.none.size > 5000) this.none.clear(); for (const s of none) if (!here(s)) this.none.set(s, t) }
+    }
+    return new Map(asked.map(s => { const f = here(s); if (f) this.seen.set(f, t); return [s, f && (!this.only || this.only.includes(f) || this.held().includes(f)) ? f : undefined] }))
+  }
+  async #one(s) { const f = (await this.look([s])).values().next().value; if (!f) throw new Error(`${symbol(s) || 'nothing'} is not traded here; ${this.only ? 'stocks() has what is' : 'stocks.find(words) finds companies'}`); return f }
+  /** companies by their names, Taiwan's in Chinese too */
+  async find(words) {
+    words = String(words ?? '').trim().slice(0, 60); if (!words) throw new Error('find what?')
+    const low = words.toLowerCase()
+    if (this.only) return { found: this.only.filter(s => (s + ' ' + (this.state.quotes[s]?.name ?? '')).toLowerCase().includes(low)).map(s => ({ symbol: s, name: this.state.quotes[s]?.name })) }
+    if (!this.names || this.clock() - this.named > 24 * HOUR) {
+      const all = new Map(this.names ?? []); this.named = this.clock()
+      await Promise.all(TAIPEI.map(async ([url, id, name, end]) => { try { const r = await this.get(url, { signal: AbortSignal.timeout(15e3) }); if (r.ok) for (const x of await r.json()) if (/^(\d{4}|00\d{2,4}[A-Z]?)$/.test(x[id])) all.set(x[id] + end, String(x[name]).trim()) } catch {} }))
+      if (all.size) this.names = all; else this.named = 0
+    }
+    const found = [...this.names ?? []].filter(([s, n]) => n.toLowerCase().includes(low) || s.startsWith(words.toUpperCase())).slice(0, 15).map(([s, name]) => ({ symbol: s, name }))
+    if (/^[\x20-\x7e]+$/.test(words)) { const j = await this.#ask(`v1/finance/search?q=${encodeURIComponent(words)}&quotesCount=15&newsCount=0`); for (const x of j.quotes ?? []) if (PLACES.includes(x.exchange) && ['EQUITY', 'ETF'].includes(x.quoteType) && !found.some(f => f.symbol === x.symbol)) found.push({ symbol: x.symbol, name: x.longname ?? x.shortname }) }
+    return { found: found.slice(0, 20) }
+  }
+  async #book() { for (const s of this.held().slice(0, 200)) await this.#events(s).catch(e => { this.trouble = e.message }) }
   held() { return [...new Set(Object.values(this.state.accounts).flatMap(a => [...Object.keys(a.shares), ...a.orders.map(o => o.symbol), ...a.moves.filter(m => m.at > this.now() - 5 * 24 * HOUR).map(m => m.symbol)]))] }
   /** what one share is worth in Taiwan dollars */
   worth(s) { const q = this.state.quotes[s], r = this.state.quotes[RATE]?.price; return !q ? undefined : q.currency === 'USD' ? r && q.price * r : q.price }
@@ -78,21 +116,22 @@ export class Exchange {
     }
     for (const k in this.state.events) if (this.state.events[k] < t - 2 * KEEP) delete this.state.events[k]
   }
-  #move(a, s, n, at) {
+  #move(a, s, n, at, trade) {
     const h = a.shares[s] ??= { n: 0, cost: 0 }; if (n < 0) h.cost *= Math.max(h.n + n, 0) / h.n
-    h.n += n; if (h.n <= 0) delete a.shares[s]; a.moves.push({ symbol: s, n, at }); a.moves = a.moves.filter(m => m.at > this.now() - KEEP)
+    h.n += n; if (h.n <= 0) delete a.shares[s]; a.moves.push({ symbol: s, n, at, ...(trade ? { trade } : {}) }); a.moves = a.moves.filter(m => m.at > this.now() - KEEP)
   }
   #note(name, a, text) { a.news.push({ at: new Date(this.now()).toISOString(), text }); a.news = a.news.slice(-50); this.tell(name, text) }
   // ---- orders ----
   account(name) { const all = this.state.accounts; if (!Object.hasOwn(all, name)) { all[name] = { since: this.now(), start: this.cash, cash: this.cash, shares: {}, orders: [], moves: [], news: [] }; this.save(this.state) } return all[name] }
-  order(name, side, q) {
-    const s = symbol(q.symbol), n = Number(q.shares), a = this.account(name), limit = q.limit === undefined || q.limit === null ? undefined : Number(q.limit)
-    if (!this.state.quotes[s]?.currency || !this.list.includes(s) && !(side === 'sell' && a.shares[s])) throw new Error(`${s || 'nothing'} is not traded here; stocks() has what is`)
+  async order(name, side, q) {
+    const s = await this.#one(q.symbol), n = Number(q.shares), a = this.account(name), limit = q.limit === undefined || q.limit === null ? undefined : Number(q.limit)
+    if (side === 'buy' && this.only && !this.only.includes(s)) throw new Error(`${s} is not traded here any more; you can sell it`)
+    if (side === 'buy' && !a.shares[s] && new Set([...Object.keys(a.shares), ...a.orders.filter(o => o.side === 'buy').map(o => o.symbol), s]).size > KINDS) throw new Error(`${KINDS} different stocks at most`)
     if (!Number.isSafeInteger(n) || n < 1) throw new Error('shares is a whole number, 1 or more')
     if (limit !== undefined && !(limit > 0 && Number.isFinite(limit))) throw new Error('limit is a price')
     if (a.orders.length >= ORDERS) throw new Error(`${ORDERS} open orders at most; cancel one`)
     if (side === 'sell') { const free = (a.shares[s]?.n ?? 0) - a.orders.filter(o => o.side === 'sell' && o.symbol === s).reduce((k, o) => k + o.shares, 0); if (n > free) throw new Error(`you have ${Math.max(free, 0)} shares of ${s} to sell`) }
-    else { const one = limit !== undefined ? limit * (this.worth(s) / this.state.quotes[s].price) : this.worth(s), cost = n * one * (1 + FEE); if (one && cost > a.cash) throw new Error(`that takes about ${cent(cost)}, you have ${cent(a.cash)}`) }
+    else { const one = limit !== undefined ? limit * (this.worth(s) / this.state.quotes[s].price) : this.worth(s), cost = n * one * (1 + this.fee); if (one && cost > a.cash) throw new Error(`that takes about ${cent(cost)}, you have ${cent(a.cash)}`) }
     const o = { id: ++this.state.n, side, symbol: s, shares: n, ...(limit !== undefined ? { limit } : {}), at: this.now() }
     a.orders.push(o); this.save(this.state)
     return { order: this.#shown(o), market: this.open(s) ? 'open' : 'closed: it waits for the next opening' }
@@ -104,15 +143,16 @@ export class Exchange {
     for (const { name, a, o } of due) {
       const q = this.state.quotes[o.symbol], one = this.worth(o.symbol)
       if (!q || !one || q.time <= o.at || (o.limit !== undefined && (o.side === 'buy' ? q.price > o.limit : q.price < o.limit))) continue
+      if (o.shares + a.moves.filter(m => m.symbol === o.symbol && m.trade && m.at >= q.from).reduce((k, m) => k + Math.abs(m.n), 0) > q.volume * PART) { o.waits = `more than ${PART * 100}% of the ${q.volume} shares traded today`; continue }
       a.orders = a.orders.filter(p => p !== o)
-      const sum = o.shares * one, fee = sum * FEE, what = `${o.shares} ${o.symbol} at ${q.price} ${q.currency}`
+      const sum = o.shares * one, fee = sum * this.fee, what = `${o.shares} ${o.symbol} at ${q.price} ${q.currency}`
       if (o.side === 'buy') {
         if (sum + fee > a.cash) { this.#note(name, a, `order ${o.id} failed: ${what} takes ${cent(sum + fee)}, you had ${cent(a.cash)}`); continue }
-        a.cash -= sum + fee; this.#move(a, o.symbol, o.shares, q.time); a.shares[o.symbol].cost += sum + fee
+        a.cash -= sum + fee; this.#move(a, o.symbol, o.shares, q.time, true); a.shares[o.symbol].cost += sum + fee
         this.#note(name, a, `order ${o.id}: you bought ${what}, for ${cent(sum + fee)} with the fee`)
       } else {
         if ((a.shares[o.symbol]?.n ?? 0) < o.shares) { this.#note(name, a, `order ${o.id} failed: you do not have ${o.shares} ${o.symbol} any more`); continue }
-        a.cash += sum - fee; this.#move(a, o.symbol, -o.shares, q.time)
+        a.cash += sum - fee; this.#move(a, o.symbol, -o.shares, q.time, true)
         this.#note(name, a, `order ${o.id}: you sold ${what}, for ${cent(sum - fee)} after the fee`)
       }
     }
@@ -123,10 +163,11 @@ export class Exchange {
   // ---- what is shown ----
   #shown({ at, ...o }) { return { ...o, at: new Date(at).toISOString() } }
   total(a) { return a.cash + Object.entries(a.shares).reduce((s, [k, h]) => s + h.n * (this.worth(k) ?? h.cost / h.n), 0) }
-  quotes() {
-    const all = this.list.filter(s => this.state.quotes[s]).map(s => { const q = this.state.quotes[s]; return { symbol: s, name: q.name, price: q.price, currency: q.currency, change: cent((q.price / q.before - 1) * 100), at: new Date(q.time).toISOString(), open: this.open(s) } })
-    if (!all.length) throw new Error('there are no prices just now' + (this.trouble ? `: ${this.trouble}` : ''))
-    return { stocks: all, twd_per_usd: this.state.quotes[RATE]?.price, now: new Date(this.now()).toISOString(), ...(this.fails ? { trouble: `no new prices just now: ${this.trouble}` } : {}) }
+  async quotes(which) {
+    const some = which === undefined || which === null ? null : await this.look([which].flat()), all = (some ? [...some.values()].filter(Boolean) : this.list).filter(s => this.state.quotes[s]).map(s => { const q = this.state.quotes[s]; return { symbol: s, name: q.name, price: q.price, currency: q.currency, change: cent((q.price / q.before - 1) * 100), volume: q.volume, at: new Date(q.time).toISOString(), open: this.open(s) } })
+    const unknown = some && [...some].filter(([, f]) => !f).map(([s]) => s)
+    if (!all.length && !unknown?.length) throw new Error('there are no prices just now' + (this.trouble ? `: ${this.trouble}` : ''))
+    return { stocks: all, ...(unknown?.length ? { unknown } : {}), twd_per_usd: this.state.quotes[RATE]?.price, now: new Date(this.now()).toISOString(), ...(this.fails ? { trouble: `no new prices just now: ${this.trouble}` } : {}) }
   }
   mine(name) {
     const a = this.account(name), total = this.total(a)
@@ -135,10 +176,10 @@ export class Exchange {
   }
   ranks() { return Object.entries(this.state.accounts).map(([name, a]) => { const t = this.total(a); return { name, worth: cent(t), change: cent((t / a.start - 1) * 100), since: new Date(a.since).toISOString().slice(0, 10) } }).sort((a, b) => b.change - a.change) }
   async history(s, range = '1mo') {
-    s = symbol(s); if (!this.list.includes(s)) throw new Error(`${s || 'nothing'} is not traded here; stocks() has what is`)
     if (!Object.hasOwn(RANGES, range)) throw new Error('range is one of ' + Object.keys(RANGES).join(', '))
+    s = await this.#one(s); if (this.past.size > 500) this.past.clear()
     const key = s + ' ' + range, old = this.past.get(key); if (old && this.clock() - old.at < 5 * MIN) return old.is
-    const is = this.#ask(`v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${RANGES[range]}`).then(j => {
+    const is = Promise.resolve().then(() => this.#ask(`v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${RANGES[range]}`)).then(j => {
       const r = j.chart?.result?.[0], q = r?.indicators?.quote?.[0]; if (!r?.timestamp) throw new Error('no prices of the past just now')
       return { symbol: s, currency: r.meta.currency, prices: r.timestamp.map((t, i) => ({ at: new Date(t * 1000).toISOString(), open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i], volume: q.volume[i] })).filter(p => p.close != null).map(p => { for (const k of ['open', 'high', 'low', 'close']) p[k] = cent(p[k]); return p }) }
     })
@@ -146,10 +187,11 @@ export class Exchange {
   }
   async act(name, q) {
     const how = q.how ?? 'all'
-    if (how === 'history') return this.history(q.symbol, q.range)
-    if (!['all', 'mine', 'buy', 'sell', 'cancel', 'ranks'].includes(how)) throw new Error('how is one of mine, buy, sell, cancel, ranks, history, or nothing for the prices')
+    if (!['history', 'all', 'mine', 'buy', 'sell', 'cancel', 'ranks', 'find'].includes(how)) throw new Error('how is one of find, mine, buy, sell, cancel, ranks, history, or nothing for the prices')
     await this.refresh()
-    if (how === 'all') return this.quotes()
+    if (how === 'history') return this.history(q.symbol, q.range)
+    if (how === 'find') return this.find(q.words)
+    if (how === 'all') return this.quotes(q.symbol)
     if (how === 'mine') return this.mine(name)
     if (how === 'ranks') return { ranks: this.ranks() }
     return how === 'cancel' ? this.cancel(name, q.id) : this.order(name, how, q)
