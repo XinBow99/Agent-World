@@ -25,12 +25,13 @@ const dressed = new Map()                    // name -> when it last had a new o
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
-const talk = new Talk(Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0)
+const SPEED = Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0, talks = new Map()
+const talkIn = room => { if (!talks.has(room)) talks.set(room, new Talk(SPEED)); return talks.get(room) } // one voice at a time in each world
 const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
-  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky']
+  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky', 'go']
 const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'tp', 'land']
 
@@ -39,13 +40,16 @@ function agent(name) {
     const a = { name, body: new Body(name), run: null, reflex: null, last: Date.now(), read: 0, shied: new Map(), photos: new Map(), shots: 0, calls: new Calls() }
     a.body.range = reflexOf(a)?.range ?? 7
     a.body.onthreat = t => react(a, t)
-    a.body.onvoice = (who, text) => { if (ours(who) || !talk.person(who, text)) return
+    a.body.onvoice = (who, text) => { if (ours(who)) return
+      if (names(text).some(everyone)) ring(a, who, text) // @all is for those who hear it
+      if (!talkIn(a.body.room).person(who, text) || !news(who, text)) return
       call(who, text)
       const l = lost(text, a) // an agent is told in its answer, a person in the chat, for their eyes only
       if (l.length) hands(who, 'whisper', { text: `【@】沒有叫「${l.join('、')}」的人。在線上的有：${Object.keys(a.body.bot?.players ?? {}).filter(n => n !== who).join('、')}` }).catch(() => {})
     }
     a.body.onworld = () => { // where its coordinates mean nothing
-      if (alive(a.run) && a.run.now?.op !== 'event') a.run.end({ error: 'you were taken to another world, so your program ended' })
+      for (const t of talks.values()) if (t.ask(name, '').withdrawn) a.body.hear('(you left before your turn to speak came, so it was not said)')
+      if (alive(a.run) && !['event', 'go'].includes(a.run.now?.op)) a.run.end({ error: 'you were taken to another world, so your program ended' })
       if (alive(a.reflex)) a.reflex.end()
     }
     a.body.idle = () => !alive(a.run) && !alive(a.reflex) && Date.now() - a.last > 3000
@@ -54,12 +58,16 @@ function agent(name) {
   }
   return agents.get(name)
 }
-/** @Name: whoever is named hears of it first, also when they come back later; @all is for the agents who are here */
-function call(from, text) {
-  const to = new Set()
-  for (const n of names(text)) if (everyone(n)) { for (const a of agents.values()) if (a.body.bot?.ready) to.add(a.name) } else { const k = Object.values(keys).find(m => m.toLowerCase() === n.toLowerCase()); if (k) to.add(k) }
+function ring(a, from, text) { a.calls.ring(from, text); react(a, { why: 'called', name: from, said: text }) }
+/** Every body near hears a person, in both worlds if somebody there was called: the same words again at once are the same words */
+const last = new Map()
+const news = (who, text) => { const l = last.get(who), now = Date.now(); if (l && l.text === text && now - l.at < 2000) return false; last.set(who, { text, at: now }); return true }
+/** @Name: whoever is named hears of it first, wherever they are, also when they come back later; @all is for the agents in this world */
+function call(from, text, room) {
+  const to = new Set(), all = names(text).some(everyone)
+  for (const n of names(text)) if (everyone(n)) { if (room) for (const a of agents.values()) if (a.body.bot?.ready && a.body.room === room) to.add(a.name) } else { const k = Object.values(keys).find(m => m.toLowerCase() === n.toLowerCase()); if (k && (room || !all || !agents.get(k)?.body.bot?.ready)) to.add(k) } // with @all, a person has rung those who heard it
   to.delete(from)
-  for (const n of to) { const a = agent(n); a.calls.ring(from, text); react(a, { why: 'called', name: from, said: text }) }
+  for (const n of to) ring(agent(n), from, text)
 }
 /** names called that nobody has, neither an agent nor anyone who is here */
 const lost = (text, a) => { const all = [...Object.values(keys), ...Object.keys(a.body.bot?.players ?? {})].map(n => n.toLowerCase()); return names(text).filter(n => !everyone(n) && !all.includes(n.toLowerCase())) }
@@ -116,7 +124,7 @@ async function one(a, op, q, run) {
       if (op !== 'place' || !/does not fit/.test(e.message) || !a.body.under(q)) throw e
       r = { ...await a.body.lift(work), up: true }
     }
-    if (op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal', 'past', 'state'].includes(q.how)) await a.body.settle()
+    if (op === 'go' && q.to || op === 'event' && q.how && !['tell', 'time', 'answer', 'reveal', 'past', 'state'].includes(q.how)) await a.body.settle()
     if (run && r.changed) run.blocks += r.changed
     if (run && r.failed) for (const why in r.failed) amiss(run, why, r.failed[why])
     return r
@@ -130,7 +138,7 @@ async function one(a, op, q, run) {
   if (op === 'skin') return skin(a, q)
   if (op === 'say') {
     let late = false
-    const r = talk.ask(a.name, q.text, l => { a.body.say(l); call(a.name, l.join(' ')); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
+    const r = talkIn(a.body.room).ask(a.name, q.text, l => { a.body.say(l); call(a.name, l.join(' '), a.body.room); if (late) a.body.hear(`your turn came, you said: ${l.join(' ')}`) }); late = true
     const l = lost(q.text, a); if (l.length) r.nobody = `there is nobody called ${l.join(', ')}`
     await sleep(500); return r
   }
@@ -270,8 +278,8 @@ async function show(req, res, file) {
   if (req.method === 'HEAD') return res.end()
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
-// skill.md marks its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
-const advice = text => text.replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
+// skill.md marks what only holds where there are two worlds, and its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
+const advice = text => text.replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {

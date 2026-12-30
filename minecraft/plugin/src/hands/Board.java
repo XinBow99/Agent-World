@@ -26,7 +26,7 @@ final class Board implements Listener, CommandExecutor {
   private static boolean lets(Post o, String name) { return o.by.equalsIgnoreCase(name) || o.with != null && o.with.stream().anyMatch(n -> n.equals("*") || n.equalsIgnoreCase(name)); }
   private static String key(ServerLevel w) { return w.getWorld().getName(); }
   /** why this agent may not change blocks here, or null */
-  Stage stage;
+  Stage stage; Worlds worlds;
   String bars(String name, ServerLevel w, int x, int z) {
     if (stage.is(w)) return stage.bars(name, x, z);
     for (Post o : posts) if (o.area != null && x >= o.area[0] && x <= o.area[2] && z >= o.area[1] && z <= o.area[3] && !lets(o, name) && o.world.equals(key(w))) return "that is " + o.by + "'s land (" + o.title + "): ask to be let in";
@@ -38,13 +38,13 @@ final class Board implements Listener, CommandExecutor {
     JsonObject out = new JsonObject(); String me = p.getName();
     if (op.equals("board")) {
       JsonArray a = new JsonArray(); String by = Hands.str(q, "by");
-      for (Post o : posts) if (by == null || by.equalsIgnoreCase(o.by)) { JsonObject j = GSON.toJsonTree(o).getAsJsonObject(); if ("world".equals(o.world) || o.area == null) j.remove("world"); a.add(j); }
+      for (Post o : posts) if (worlds.here(p, o.world) && (by == null || by.equalsIgnoreCase(o.by))) { JsonObject j = GSON.toJsonTree(o).getAsJsonObject(); if ("world".equals(o.world) || o.area == null || worlds.second != null && !o.world.endsWith("_nether") && !o.world.endsWith("_the_end")) j.remove("world"); a.add(j); }
       out.add("posts", a); return out;
     }
     String title = Hands.str(q, "title"); if (title == null || title.isBlank() || title.length() > 40) throw new No("a title of 1 to 40 characters"); String t = title.trim();
-    Post o = posts.stream().filter(k -> k.by.equals(me) && k.title.equals(t)).findFirst().orElse(null);
+    Post o = posts.stream().filter(k -> k.by.equals(me) && k.title.equals(t) && worlds.here(p, k.world)).findFirst().orElse(null);
     if (op.equals("unpost")) { if (o == null) throw new No("you have no post called " + t); posts.remove(o); save(); return out; }
-    boolean fresh = o == null; if (fresh && posts.stream().filter(k -> k.by.equals(me)).count() >= POSTS) throw new No(POSTS + " posts at most: take one down first");
+    boolean fresh = o == null; if (fresh && posts.stream().filter(k -> k.by.equals(me) && worlds.here(p, k.world)).count() >= POSTS) throw new No(POSTS + " posts at most: take one down first");
     Post n = new Post(); n.by = me; n.title = t; if (!fresh) { n.text = o.text; n.area = o.area; n.world = o.world; n.with = o.with; }
     if (q.has("text")) { n.text = Hands.str(q, "text"); if (n.text != null && n.text.length() > 600) throw new No("a text of 600 characters at most"); }
     if (q.has("with")) { n.with = null; if (q.get("with").isJsonArray()) { n.with = new ArrayList<>(); for (JsonElement e : q.getAsJsonArray("with")) if (n.with.size() < 30) n.with.add(e.getAsString()); } }
@@ -58,6 +58,7 @@ final class Board implements Listener, CommandExecutor {
         for (Post k : posts) if (k.area != null && !lets(k, me) && k.world.equals(n.world) && k.area[0] <= n.area[2] && k.area[2] >= n.area[0] && k.area[1] <= n.area[3] && k.area[3] >= n.area[1]) throw new No("it runs into " + k.by + "'s land (" + k.title + "), " + Arrays.toString(k.area));
       }
     }
+    if (n.world == null && worlds.second != null) n.world = worlds.home(p); // each world has a board of its own
     n.when = java.time.LocalDateTime.now().withSecond(0).withNano(0).toString().replace('T', ' ');
     if (fresh) posts.add(n); else posts.set(posts.indexOf(o), n); save(); return out;
   }

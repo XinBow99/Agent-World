@@ -7,9 +7,12 @@ const DOOR = /^(?!iron_).*_(door|fence_gate)$/
 const isOpen = b => [true, 'true'].includes(b.getProperties().open)
 const PEACEFUL = ['enderman', 'zombified_piglin', 'piglin'] // unless provoked
 const { pathfinder, Movements, goals } = pf
+/** who is in one room hears each other: with a creative world beside the main one, everybody no longer hears everybody */
+const SECOND = process.env.CREATIVE_WORLD && 'minecraft:' + process.env.CREATIVE_WORLD.toLowerCase()
+export const roomOf = w => !SECOND ? 'main' : w === SECOND ? 'creative' : w === 'minecraft:agent_events' ? 'event' : 'main'
 
 export class Body {
-  constructor(name) { this.name = name; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.onvoice = null; this.idle = () => true; this.air = null; this.epoch = 0 }
+  constructor(name) { this.name = name; this.room = 'main'; this.heard = []; this.told = 0; this.ears = new Set(); this.ajar = new Map(); this.bot = null; this.coming = null; this.range = 7; this.onthreat = null; this.calm = null; this.walking = null; this.ondeath = null; this.onvoice = null; this.idle = () => true; this.air = null; this.epoch = 0 }
   /** what was said or happened, numbered, so that nothing is missed and nothing is told twice */
   hear(s) {
     const m = /^<(\w+)> ([^]*)$/.exec(s)
@@ -86,7 +89,7 @@ export class Body {
     })
     this.#watch(bot)
     let world // its name, to know when we are taken to another
-    const into = p => { const w = p.worldState?.name; if (world && w && w !== world) { this.air = null; this.walking?.(new Error('you were taken to another world')); this.onworld?.() } world = w ?? world }
+    const into = p => { const w = p.worldState?.name; if (world && w && w !== world) { this.air = null; this.walking?.(new Error('you were taken to another world')); this.onworld?.(roomOf(w)) } world = w ?? world; this.room = roomOf(world) }
     bot._client.on('login', into); bot._client.on('respawn', into)
     bot.on('error', () => {})
     bot.on('end', () => { bot.ready = false; if (this.bot === bot) this.bot = null })

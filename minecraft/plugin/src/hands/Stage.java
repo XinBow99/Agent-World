@@ -46,7 +46,7 @@ final class Stage implements Listener, TabExecutor {
   // ---- the world ----
   private World world() {
     World w = Bukkit.getWorld(WORLD); if (w != null) return w;
-    w = new WorldCreator(WORLD).type(WorldType.FLAT).generateStructures(false).createWorld(); if (w == null) throw new No("the event world could not be made");
+    try { w = Ground.open(WORLD); } catch (IOException e) { throw new UncheckedIOException(e); } if (w == null) throw new No("the event world could not be made");
     for (GameRule<Boolean> r : List.of(GameRule.DO_MOB_SPAWNING, GameRule.DO_DAYLIGHT_CYCLE, GameRule.DO_WEATHER_CYCLE, GameRule.MOB_GRIEFING, GameRule.LOCATOR_BAR, GameRule.ANNOUNCE_ADVANCEMENTS)) w.setGameRule(r, false);
     w.setGameRule(GameRule.KEEP_INVENTORY, true); w.setTime(6000); w.setStorm(false); return w;
   }
@@ -74,6 +74,7 @@ final class Stage implements Listener, TabExecutor {
   String here(Player p) { Home h = s.away.get(p.getUniqueId().toString()); return h == null || h.at == 0 ? null : "plot " + h.at; }
 
   // ---- coming and going ----
+  boolean away(Player p) { return home0(p) != null; }
   private Home home0(Player p) { return s.away.get(p.getUniqueId().toString()); }
   /** the event they are in, or whose works they walk among */
   private Event of(Player p) { Home h = home0(p); if (h == null) return null; if (!h.tour) return s.now != null && s.now.row == h.row ? s.now : null; return s.past.stream().filter(e -> e.row == h.row).findFirst().orElse(null); }

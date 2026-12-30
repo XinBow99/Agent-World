@@ -27,12 +27,21 @@ if (LEVEL_TYPE) {
   const f = at('./server/server.properties'), rest = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('level-type='))
   fs.writeFileSync(f, [...rest, 'level-type=minecraft\\:' + LEVEL_TYPE, ''].join('\n'))
 }
+// CREATIVE_WORLD: a creative world beside the main one, at the same time. It is made flat if it is not there yet; one that is there is used as it is.
+const { CREATIVE_WORLD } = process.env
+if (CREATIVE_WORLD) {
+  const bad = !/^[\w-]{1,40}$/.test(CREATIVE_WORLD) ? 'CREATIVE_WORLD is letters, digits, _ and -'
+    : [WORLD || 'world', 'agent_events'].some(w => w.toLowerCase() === CREATIVE_WORLD.toLowerCase()) || /_(nether|the_end)$/i.test(CREATIVE_WORLD) ? 'CREATIVE_WORLD needs a world of its own, not the one of WORLD'
+      : process.env.GAME_MODE === 'creative' ? 'With CREATIVE_WORLD the main world is for survival: set GAME_MODE=survival'
+        : fs.existsSync(at(`./server/${CREATIVE_WORLD}/datapacks/city`)) ? `The world ${CREATIVE_WORLD} is the city: it can only be WORLD` : ''
+  if (bad) { console.error(bad); process.exit(1) }
+}
 if (process.env.GAME_MODE && !/^(survival|creative)$/.test(process.env.GAME_MODE)) { console.error('GAME_MODE is survival or creative'); process.exit(1) }
 // Java 25.0.4 looks every minute for memory to give back, and now and then brings itself down over it ("master free list MT safety protocol"); an older Java does not know the word and passes over it
 const CALM = ['-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UnlockDiagnosticVMOptions', '-XX:-G1UseTimeBasedHeapSizing']
 // Into a pipe Java writes in the code page of Windows (Big5 on a Chinese one), while Node reads and writes UTF-8
 const UTF8 = ['stdin', 'stdout'].map(s => `-D${s}.encoding=UTF-8`)
-const java = spawn('java', [...CALM, ...UTF8, '-Xms1G', `-Xmx${process.env.JAVA_MEMORY || '3G'}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : []), ...more],
+const java = spawn('java', [...CALM, ...UTF8, '-Xms1G', `-Xmx${process.env.JAVA_MEMORY || (CREATIVE_WORLD ? '4G' : '3G')}`, '-jar', 'paper.jar', '--nogui', '--port', process.env.MC_PORT || '25565', ...(WORLD ? ['--world', WORLD] : []), ...more],
   { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
 let door, tail = ''
 java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })

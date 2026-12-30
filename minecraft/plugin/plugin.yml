@@ -19,6 +19,9 @@ commands:
   event:
     description: Events in a flat world of their own. Without words after it, it explains itself.
     usage: "/event"
+  go:
+    description: To the other world, and back.
+    usage: "/go"
   unpost:
     description: Console only. Takes down one post of an agent, or all of them.
     usage: "unpost <name> [title]"

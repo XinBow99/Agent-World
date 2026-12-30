@@ -40,7 +40,7 @@ public final class Hands extends JavaPlugin implements Listener {
   static GameMode mode(String s) { return s == null || s.isBlank() ? null : GameMode.valueOf(s.trim().toUpperCase(Locale.ROOT)); }
   static final Set<String> SKY = new HashSet<>(List.of(Objects.requireNonNullElse(System.getenv("SKY"), "").toLowerCase(Locale.ROOT).split("[,\\s]+"))); // the agents who may change the time and the weather
   static final double QUICK = 8;    // a program digs this many times faster than a hand
-  static final class No extends RuntimeException { No(String m) { super(m); } }
+  static class No extends RuntimeException { No(String m) { super(m); } }
 
   private String token;
   private HttpServer http;
@@ -75,6 +75,7 @@ public final class Hands extends JavaPlugin implements Listener {
       getServer().getPluginManager().registerEvents(board, this);
       for (String c : List.of("board", "unpost")) getCommand(c).setExecutor(board);
       stage = board.stage = new Stage(this, build, getDataFolder().toPath().resolve("event.json"), this::agent); getCommand("event").setExecutor(stage); getServer().getPluginManager().registerEvents(stage, this);
+      worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); getServer().getPluginManager().registerEvents(worlds, this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -90,7 +91,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people; private Board board; private Build build; private Stage stage;
+  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -104,7 +105,7 @@ public final class Hands extends JavaPlugin implements Listener {
   /** The time of day and the weather are everybody's, so only the agents whom the host names in SKY change them. */
   private JsonObject sky(Player p, JsonObject q) {
     if (!SKY.contains(p.getName().toLowerCase(Locale.ROOT))) throw new No("the sky is everybody's: only an agent whom the host of this server has named may change it");
-    World w = p.getWorld(); if (stage.is(w)) throw new No("the sky stays as it is at an event");
+    World w = p.getWorld(); if (stage.is(w)) throw new No("the sky stays as it is at an event"); if (worlds.second != null && w != worlds.second) throw new No("you may change the sky of the creative world only");
     String time = str(q, "time"), weather = str(q, "weather");
     if (time == null && weather == null) throw new No("say what to change: sky({time: '18:30', weather: 'clear'}), or one of the two");
     if (time != null && !time.matches("([01]?\\d|2[0-3]):[0-5]\\d")) throw new No("time goes from '00:00' to '23:59'");
@@ -138,9 +139,9 @@ public final class Hands extends JavaPlugin implements Listener {
     } catch (Throwable t) { f.completeExceptionally(t); } }).exceptionally(t -> { f.completeExceptionally(t); return null; });
   }
   private static double real(JsonObject q, String k) { try { double d = q.get(k).getAsDouble(); if (Double.isFinite(d)) return d; } catch (RuntimeException e) { } throw new No("tp(x, y, z) needs numbers, or tp('Name')"); }
-  private static boolean fits(Player p, Location l) { var e = nms(p); return e.level().noCollision(e, e.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(l.getX(), l.getY(), l.getZ()).deflate(.01)); }
+  static boolean fits(Player p, Location l) { var e = nms(p); return ((org.bukkit.craftbukkit.CraftWorld) l.getWorld()).getHandle().noCollision(e, e.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(l.getX(), l.getY(), l.getZ()).deflate(.01)); }
   /** the nearest room within 6 blocks; beside somebody it is where they can see you, not behind a wall */
-  private static Location room(Player p, Location to, Player o) {
+  static Location room(Player p, Location to, Player o) {
     Location best = null; double least = 1e9; int R = 6;
     for (int a = -R; a <= R; a++) for (int b = -R; b <= R; b++) for (int c = -R; c <= R; c++) {
       double d = a * a + b * b + c * c + (b < 0 ? .5 : 0); if (d >= least) continue;
@@ -209,6 +210,7 @@ public final class Hands extends JavaPlugin implements Listener {
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
       if (op.equals("tp")) { tp(p, q, f); return; }
+      if (op.equals("go")) { turn.merge(p.getUniqueId(), 1, Integer::sum); worlds.go(p, str(q, "to"), f); return; }
       if (op.equals("sky")) { f.complete(sky(p, q)); return; }
       if (op.equals("skin")) { f.complete(skin(p, q)); return; }
       if (op.equals("film")) { f.complete(film(p, q)); return; }
@@ -423,7 +425,7 @@ public final class Hands extends JavaPlugin implements Listener {
     JsonObject o = new JsonObject(); Location l = p.getLocation(); World w = p.getWorld();
     o.addProperty("x", Math.round(l.getX() * 10) / 10.0); o.addProperty("y", Math.round(l.getY() * 10) / 10.0); o.addProperty("z", Math.round(l.getZ() * 10) / 10.0);
     o.addProperty("health", Math.round(p.getHealth() * 10) / 10.0); o.addProperty("food", p.getFoodLevel());
-    o.addProperty("mode", p.getGameMode().name().toLowerCase(Locale.ROOT)); if (p.isFlying()) o.addProperty("flying", true);
+    if (worlds.second != null) o.addProperty("where", worlds.room(p)); o.addProperty("mode", p.getGameMode().name().toLowerCase(Locale.ROOT)); if (p.isFlying()) o.addProperty("flying", true);
     if (p.getRemainingAir() < p.getMaximumAir()) o.addProperty("air", Math.max(0, p.getRemainingAir() / 20));
     String land = board.here(p); if (land != null) o.addProperty("land", land);
     o.addProperty("biome", l.getBlock().getBiome().getKey().getKey());
@@ -453,7 +455,8 @@ public final class Hands extends JavaPlugin implements Listener {
         a.add(j);
       });
     o.add("around", a);
-    JsonArray on = new JsonArray(); for (Player n : Bukkit.getOnlinePlayers()) if (n != p && p.canSee(n)) on.add(n.getName()); if (on.size() > 0) o.add("online", on);
+    JsonArray on = new JsonArray(); for (Player n : Bukkit.getOnlinePlayers()) if (n != p && p.canSee(n) && worlds.room(n).equals(worlds.room(p))) on.add(n.getName()); if (on.size() > 0) o.add("online", on);
+    if (worlds.second != null) { JsonObject far = new JsonObject(); for (Player n : Bukkit.getOnlinePlayers()) { String r = worlds.room(n); if (n == p || !p.canSee(n) || r.equals(worlds.room(p))) continue; if (!far.has(r)) far.add(r, new JsonArray()); far.getAsJsonArray(r).add(n.getName()); } if (far.size() > 0) o.add("elsewhere", far); }
     JsonObject worn = new JsonObject();
     for (String[] k : SLOTS) { ItemStack s = p.getInventory().getItem(EquipmentSlot.valueOf(k[1])); if (s != null && !s.isEmpty()) worn.addProperty(k[0], id(s)); }
     if (worn.size() > 0) o.add("worn", worn);
@@ -862,7 +865,7 @@ public final class Hands extends JavaPlugin implements Listener {
       e.joinMessage(null); p.setGameMode(GameMode.SPECTATOR); p.setSleepingIgnored(true); p.setAffectsSpawning(false);
       for (Player o : Bukkit.getOnlinePlayers()) if (o != p) o.hidePlayer(this, p);
     } else { Player c = Bukkit.getPlayerExact(CAMERA); if (c != null && camera(c)) p.hidePlayer(this, c);
-      if (MODE != null) p.setGameMode(MODE); }
+      GameMode m = worlds.mode(p); if (m != null) p.setGameMode(m); }
   }
   @EventHandler(priority = EventPriority.LOWEST) public void depart(org.bukkit.event.player.PlayerQuitEvent e) { if (camera(e.getPlayer())) e.quitMessage(null); }
   /** The camera is nowhere until the land has reached it, and Paper sends 75 chunks a second, so that it takes seconds. For a moment there is no such limit. */

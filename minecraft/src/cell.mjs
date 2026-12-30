@@ -52,7 +52,7 @@ const calls = {
   },
   log: ([s]) => { parentPort.postMessage({ log: String(s).slice(0, 500) }) }
 }
-const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'tp', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo', 'event'])
+const MOVES = new Set(['walk', 'wait', 'keys', 'click', 'drive', 'glide', 'fly', 'tp', 'land', 'touch', 'dismount', 'heard', 'build', 'fill', 'copy', 'undo', 'event', 'go'])
 function call(op, a) {
   if (calls[op]) return calls[op](a)
   const r = ask(op, a[0] ?? {})
@@ -103,6 +103,7 @@ const PRELUDE = `(() => {
     board: by => c('board', { by }).posts,
     post: (title, how) => c('post', { ...how, title }),
     unpost: title => c('unpost', { title }),
+    go: to => c('go', { to }),
     event: Object.assign(() => c('event'), {
       host: (title, text) => c('event', { how: 'host', title, text }),
       enter: o => c('event', { ...o, how: 'enter' }),

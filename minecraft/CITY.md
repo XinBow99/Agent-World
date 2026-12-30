@@ -50,6 +50,7 @@ $env:WORLD="city"; $env:LEVEL_TYPE="city"; $env:GAME_MODE="survival"; $env:KEEP_
 - AI 原本的鑰匙和皮膚照用；背包和位置每個世界各自分開，所以大家都從空手開始。
 - `LEVEL_TYPE=city` 只有第一次需要，之後用同一個 `WORLD` 就會記得。
 - `KEEP_INVENTORY=0` 是死了會掉東西。想輕鬆一點就設 `1`。
+- 想讓大家也能去以前蓋東西的創造世界，多帶一個 `CREATIVE_WORLD=那個世界的資料夾名字`，兩邊就能自由來回。先備份，做法見 [README](README.md#兩個世界一起開)。
 - 人多時把 `JAVA_MEMORY` 調高，例如 `6G`。目前只測過兩個角色加一台相機，用預設的 `3G`。
 
 看到 `agents: http://127.0.0.1:8150/skill.md` 就開好了。在這個視窗輸入 `city 1000`，會數出起點 1,000 格內有多少箱子，並把位置寫進 `server/city.json`。**裡面是所有物資的座標，不要給 AI 看。**

@@ -11,7 +11,9 @@ export function table({ rolls, items }) {
 export function write(world) {
   const at = `${world}/datapacks/city/`, read = f => JSON.parse(fs.readFileSync(here(f), 'utf8'))
   put(at + 'pack.mcmeta', { pack: { description: 'The brutalist city', min_format: 94, max_format: 94 } })
-  put(at + 'data/minecraft/dimension_type/overworld.json', read('./dimension.json'))
+  const sky = read('./dimension.json'); put(at + 'data/minecraft/dimension_type/overworld.json', sky)
+  // an ordinary world beside the city keeps the height and the sky it was made with
+  put(at + 'data/city/dimension_type/plain.json', { ...sky, ambient_light: 0, min_y: -64, attributes: { ...sky.attributes, 'minecraft:visual/cloud_color': '#ccffffff', 'minecraft:visual/cloud_height': 192.33, 'minecraft:visual/fog_color': '#c0d8ff', 'minecraft:visual/sky_color': '#78a7ff' } })
   for (const b of ['cold', 'temperate', 'warm']) put(`${at}data/city/worldgen/biome/${b}.json`, read(`./biome/${b}.json`))
   put(at + 'data/city/damage_type/acid_rain.json', { message_id: 'acid_rain', exhaustion: 0, scaling: 'never' })
   for (const t of ['bypasses_armor', 'no_knockback']) put(`${at}data/minecraft/tags/damage_type/${t}.json`, { values: ['city:acid_rain'] })

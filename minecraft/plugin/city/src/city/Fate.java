@@ -68,6 +68,7 @@ final class Fate {
       }
       if (DROPS > 0 && due(crates, DROPS)) start("drop", false);
     }
+    if (on.containsKey("bomb") != w.hasMetadata("danger")) if (on.containsKey("bomb")) w.setMetadata("danger", new org.bukkit.metadata.FixedMetadataValue(city, true)); else w.removeMetadata("danger", city); // nobody slips out into another world meanwhile
     for (String k : List.copyOf(on.keySet())) {
       Spell s = on.get(k); if (s == null) continue;
       if (s.before > 0) {
