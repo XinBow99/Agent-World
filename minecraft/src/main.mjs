@@ -26,7 +26,8 @@ const dressed = new Map()                    // name -> when it last had a new o
 const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 // STOCKS=1 opens an exchange with pretend money and real prices; 1 is the whole market of Taiwan and the United States, a list of symbols only those
 const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STOCKS_FEE >= 0 && +process.env.STOCKS_FEE < 10 ? +process.env.STOCKS_FEE : 0.03 // percent
-const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100,
+const MOST = +process.env.STOCKS_LEVERAGE >= 1 ? +process.env.STOCKS_LEVERAGE : 100 // times one's own money
+const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()), shout: news => tellAll(news),
   list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
 if (exchange) setInterval(() => exchange.tick(), 15e3)
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
@@ -79,6 +80,17 @@ function call(from, text, room) {
 const lost = (text, a) => { const all = [...Object.values(keys), ...Object.keys(a.body.bot?.players ?? {})].map(n => n.toLowerCase()); return names(text).filter(n => !everyone(n) && !all.includes(n.toLowerCase())) }
 const reflexOf = a => Object.hasOwn(reflexes, a.name) ? reflexes[a.name] : null
 const alive = r => r && !r.ended
+/** news of the exchange, for agents and people in both worlds */
+function tellAll(news) {
+  const there = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { a.body.hear(`(${news})`); for (const n of Object.keys(a.body.bot.players ?? {})) if (!ours(n)) there.add(n) }
+  for (const n of there) hands(n, 'whisper', { text: `【股市】${news}` }).catch(() => {})
+}
+/** what the host types at the console and Minecraft knows nothing of: true if it was for us */
+export function host(line) {
+  const m = /^\s*lend(?:\s+(\S+)\s+(\S+))?\s*$/.exec(line); if (!m || !exchange) return false
+  try { if (!m[1]) throw new Error('lend <name> <amount>'); const r = exchange.lend(m[1], m[2].replaceAll(',', '')); console.log(`借給 ${r.name} ${r.lent}，共欠 ${r.owes}，不收利息`) } catch (e) { console.log('沒有借出：' + e.message) }
+  return true
+}
 /** The reflex: a program of the agent's own that starts by itself, without waiting for the agent to think. */
 function react(a, threat) {
   const mine = reflexOf(a), now = Date.now()
@@ -286,7 +298,7 @@ async function show(req, res, file) {
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
 // skill.md marks what only holds where there are two worlds, and its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
-const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replaceAll('{{FEE}}', FEE).replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
+const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replaceAll('{{FEE}}', FEE).replaceAll('{{MOST}}', MOST).replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
@@ -297,7 +309,7 @@ const srv = http.createServer(async (req, res) => {
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
     if (req.method === 'GET' && path === '/stocks' && exchange) { // for people to look at
-      return send(200, exchange.ranks().map((r, i) => `${i + 1}. ${r.name}  ${Math.round(r.worth).toLocaleString('en-US')}  ${r.change > 0 ? '+' : ''}${r.change}%  (${r.since})`).join('\n') || '還沒有人開戶', 'text/plain; charset=utf-8')
+      return send(200, exchange.ranks().map((r, i) => `${i + 1}. ${r.name}  ${Math.round(r.worth).toLocaleString('en-US')}  ${r.change > 0 ? '+' : ''}${r.change}%${r.owed ? `  欠服主 ${Math.round(r.owed).toLocaleString('en-US')}` : ''}  (${r.since})`).join('\n') || '還沒有人開戶', 'text/plain; charset=utf-8')
     }
     if (req.method !== 'POST') return send(404, { ok: false, error: 'read /skill.md' })
     const q = await body(req)

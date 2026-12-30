@@ -1,6 +1,7 @@
 // npm start: the Minecraft server, then the door for agents. Type "stop" to save and close both.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { write } from './plugin/city/pack.mjs'
 const at = p => new URL(p, import.meta.url)
@@ -45,7 +46,7 @@ const java = spawn('java', [...CALM, ...UTF8, '-Xms1G', `-Xmx${process.env.JAVA_
   { cwd: at('./server/'), stdio: ['pipe', 'pipe', 'inherit'] })
 let door, tail = ''
 java.stdout.on('data', d => { process.stdout.write(d); if (door) return; tail = (tail + d).slice(-400); if (/Done \(/.test(tail)) door = import('./src/main.mjs') })
-process.stdin.on('data', d => java.stdin.write(d))
+createInterface({ input: process.stdin }).on('line', async l => { const m = /^\s*lend\b/.test(l) && await door; if (!m || !m.host(l)) java.stdin.write(l + '\n') }) // "lend" is for the exchange, the rest for Minecraft
 java.on('error', e => { console.error('Java did not start:', e.message); process.exit(1) })
 java.on('exit', c => process.exit(c ?? 0))
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => java.stdin.write('stop\n'))

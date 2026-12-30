@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Exchange, symbol } from '../src/stocks.mjs'
-const MIN = 60e3, DAY = 24 * 60 * MIN, T = Date.parse('2027-01-04T02:00:00Z') // a Monday, 10:00 in Taipei
+const cents = n => Math.round(n * 100) / 100, MIN = 60e3, DAY = 24 * 60 * MIN, T = Date.parse('2027-01-04T02:00:00Z') // a Monday, 10:00 in Taipei
 /** a source of prices that says what the test wants */
 function world({ cash = 1e6, state, list = ['2330', 'NVDA'] } = {}) {
-  const w = { t: T, prices: { '2330.TW': [100, T - 1000], NVDA: [10, T - DAY], 'TWD=X': [30, T] }, events: {}, down: false, asked: 0, heard: [], skew: 0 }
+  const w = { t: T, prices: { '2330.TW': [100, T - 1000], NVDA: [10, T - DAY], 'TWD=X': [30, T] }, events: {}, down: false, asked: 0, heard: [], news: [], skew: 0 }
   const get = async url => {
     w.asked++; if (/twse|tpex/.test(url)) return w.down ? { ok: false } : { ok: true, json: async () => url.includes('twse') ? [{ Code: '2603', Name: '長榮' }, { Code: '030329', Name: '長榮航富邦64購01' }] : [{ SecuritiesCompanyCode: '6488', CompanyName: '環球晶' }] }
     if (w.down) return { ok: false, status: 429 }
@@ -14,7 +14,7 @@ function world({ cash = 1e6, state, list = ['2330', 'NVDA'] } = {}) {
     const all = u.searchParams.get('symbols').split(','); assert.ok(all.length <= 20)
     return { ok: true, headers, json: async () => ({ spark: { result: all.filter(s => w.prices[s]).map(s => { const [p, at] = w.prices[s], us = s === 'NVDA', from = us ? T + 12.5 * 60 * MIN : T - 60 * MIN; return { symbol: s, response: [{ meta: { currency: us ? 'USD' : 'TWD', instrumentType: s === 'BTC-USD' ? 'CRYPTOCURRENCY' : 'EQUITY', exchangeName: us ? 'NMS' : s === 'BTC-USD' ? 'CCC' : s.endsWith('.TWO') ? 'TWO' : 'TAI', regularMarketVolume: w.volume?.[s] ?? 1e9, regularMarketPrice: p, previousClose: p, regularMarketTime: at / 1000, currentTradingPeriod: { regular: { start: from / 1000, end: (from + (us ? 6.5 : 4.5) * 60 * MIN) / 1000 } } } }] } }) } }) }
   }
-  w.x = new Exchange({ state, cash, get, now: () => w.t, tell: (n, s) => w.heard.push(n + ': ' + s), list, pace: 0, fee: 0.0015 })
+  w.x = new Exchange({ state, cash, get, now: () => w.t, tell: (n, s) => w.heard.push(n + ': ' + s), list, pace: 0, fee: 0.0015, who: n => /^[ab]\d*$/i.test(n) ? n.toUpperCase() : undefined, shout: t => w.news.push(t) })
   w.act = (n, how, q) => w.x.act(n, { how, ...q }); w.price = (s, p) => { w.prices[s] = [p, w.t] }
   w.pass = async ms => { w.t += ms; for (const s in w.prices) if (w.live !== false) w.prices[s][1] = s === 'NVDA' ? w.prices[s][1] : w.t; await w.x.tick(); await w.x.booking }
   return w
@@ -34,16 +34,38 @@ test('a limit waits for its price', async () => {
   const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 95 }); await w.pass(2 * MIN); assert.equal((await w.act('A', 'mine')).orders.length, 1)
   w.prices['2330.TW'][0] = 94; await w.pass(2 * MIN); assert.equal((await w.act('A', 'mine')).shares[0].paid, 94.14)
 })
-test('nobody spends or sells what they do not have', async () => {
+test('what is no order is refused', async () => {
   const w = world({ cash: 1000 }), no = (how, q, re) => assert.rejects(w.act('A', how, q), re)
-  await no('buy', { symbol: '2330', shares: 10 }, /that takes about/); await no('sell', { symbol: '2330', shares: 1 }, /you have 0 shares/)
   for (const shares of [0, -5, 1.5, 'x', Infinity, undefined]) await no('buy', { symbol: '2330', shares }, /whole number/)
   for (const limit of [0, -1, 'x', Infinity]) await no('buy', { symbol: '2330', shares: 1, limit }, /limit is a price/)
-  await no('buy', { symbol: '__proto__', shares: 1 }, /not traded/); await no('buy', { shares: 1 }, /not traded/); await no('steal', {}, /how is one of/)
-  await w.act('A', 'buy', { symbol: '2330', shares: 6 }); await w.act('A', 'buy', { symbol: '2330', shares: 6 }); await w.pass(2 * MIN)
-  const m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 6); assert.ok(m.cash >= 0); assert.match(w.heard[1], /order 2 failed/)
-  await w.act('A', 'sell', { symbol: '2330', shares: 4 }); await no('sell', { symbol: '2330', shares: 3 }, /you have 2 shares/)
-  await no('cancel', { id: 99 }, /no such/); await w.act('A', 'cancel', { id: 3 }); await w.act('A', 'sell', { symbol: '2330', shares: 6 }); await w.pass(2 * MIN); assert.equal((await w.act('A', 'mine')).shares.length, 0)
+  await no('buy', { symbol: '__proto__', shares: 1 }, /not traded/); await no('buy', { shares: 1 }, /not traded/); await no('steal', {}, /how is one of/); await no('cancel', { id: 99 }, /no such/)
+  await no('buy', { symbol: '2330', shares: 1001 }, /100 times is the most/); await no('sell', { symbol: '2330', shares: 1001 }, /100 times is the most/)
+})
+test('ten times: a gain is ten times as big, and so is a loss, to nothing and below', async () => {
+  const w = world({ cash: 1000 }); await w.act('A', 'buy', { symbol: '2330', shares: 100 }); await w.pass(2 * MIN); let m = await w.act('A', 'mine')
+  assert.equal(m.cash, 1000 - 10015); assert.equal(m.worth, 985); assert.equal(m.leverage, 10.15)
+  w.prices['2330.TW'][0] = 101; await w.pass(2 * MIN); assert.equal((await w.act('A', 'mine')).worth, 1085)
+  await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 1 }); w.prices['2330.TW'][0] = 85; await w.pass(2 * MIN); m = await w.act('A', 'mine')
+  assert.equal(m.shares.length, 0); assert.equal(m.orders.length, 0); assert.equal(m.worth, cents(1000 - 10015 + 8500 * .9985)); assert.match(w.news.join(), /A was wiped out/); assert.match(w.heard.join(), /you were wiped out/)
+  await assert.rejects(w.act('A', 'buy', { symbol: '2330', shares: 1 }), /nothing left/)
+  w.x.lend('A', 5000); m = await w.act('A', 'mine'); assert.equal(m.worth, cents(1000 - 10015 + 8500 * .9985), 'a loan is no gain'); assert.equal(m.owed, 5000); await w.act('A', 'buy', { symbol: '2330', shares: 1 }); await w.pass(2 * MIN)
+  assert.equal((await w.act('A', 'repay', { amount: 1000 })).owed, 4000); assert.equal((await w.act('A', 'ranks')).ranks[0].owed, 4000); await assert.rejects(w.act('A', 'repay', { amount: 1e9 }), /cannot spare/)
+})
+test('who is wiped out while the market is closed is sold out when it opens; who borrows is watched without asking', async () => {
+  const w = world({ cash: 1000 }); w.t = T + 13 * 60 * MIN; w.price('NVDA', 10); await w.act('A', 'buy', { symbol: 'NVDA', shares: 30 }); w.t += 2 * MIN; w.price('NVDA', 10); await w.x.tick(); assert.equal((await w.act('A', 'mine')).shares[0].shares, 30)
+  w.t += 2 * MIN; w.price('NVDA', 5); await w.x.tick(); assert.equal(Object.keys(w.x.state.accounts.A.shares).length, 0)
+})
+test('sold short: it gains when the price falls, pays the dividend, and can be turned round', async () => {
+  const w = world(); await w.act('A', 'sell', { symbol: '2330', shares: 100 }); await w.pass(2 * MIN); w.prices['2330.TW'][0] = 90; await w.pass(2 * MIN); let m = await w.act('A', 'mine')
+  assert.equal(m.shares[0].shares, -100); assert.equal(m.worth, 1e6 + 1000 - 15); assert.equal(m.shares[0].gain, 985)
+  await w.act('A', 'buy', { symbol: '2330', shares: 150 }); await w.pass(2 * MIN); m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 50); assert.equal(m.shares[0].paid, cents(4500 * 1.0015)); assert.equal(m.worth, cents(1e6 + 985 - 13500 * .0015))
+  const v = world(); await v.act('A', 'sell', { symbol: '2330', shares: 10 }); await v.pass(2 * MIN); const { cash } = await v.act('A', 'mine'); v.t = T + DAY; v.events['2330.TW'] = { dividends: { a: { amount: 2, date: (T + DAY - 60 * MIN) / 1000 } }, splits: { b: { numerator: 2, denominator: 1, date: (T + DAY - 59 * MIN) / 1000 } } }
+  await v.pass(7 * 60 * MIN); await v.x.refresh(); await v.x.booking; m = await v.act('A', 'mine'); assert.equal(m.cash, cash - 20); assert.equal(m.shares[0].shares, -20)
+})
+test('gifts: of what is one\'s own, to somebody who is there', async () => {
+  const w = world({ cash: 1000 }), no = (q, re) => assert.rejects(w.act('A', 'give', q), re); await w.act('A', 'give', { to: 'b', amount: 400 }); assert.equal((await w.act('B', 'mine')).worth, 1400)
+  await no({ to: 'B', amount: 601 }, /cannot give/); await no({ to: 'B', amount: -5 }, /more than 0/); await no({ to: 'B', amount: 'x' }, /more than 0/); await no({ to: 'nobody', amount: 1 }, /nobody called/); await no({ to: 'A', amount: 1 }, /that is you/)
+  await w.act('A', 'buy', { symbol: '2330', shares: 300 }); await w.pass(2 * MIN); await no({ to: 'B', amount: 500 }, /cannot give/)
 })
 test('dividends and splits go to who had the shares before, once, also when the news is late', async () => {
   const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 11 }); await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 1 }); await w.pass(2 * MIN); const { cash } = await w.act('A', 'mine')
@@ -80,10 +102,10 @@ test('of what is hardly traded only a little can be had, also in pieces', async 
   const w = world({ list: null }); w.volume = { '2330.TW': 1000 }; for (let i = 0; i < 3; i++) await w.act('A', 'buy', { symbol: '2330', shares: 5 }); await w.pass(2 * MIN)
   let m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 10); assert.match(m.orders[0].waits, /more than 1% of the 1000/); w.volume['2330.TW'] = 1500; await w.pass(2 * MIN); m = await w.act('A', 'mine'); assert.equal(m.shares[0].shares, 15); assert.equal(m.orders.length, 0)
 })
-test('twenty different stocks, and many questions in a row are not all let through at once', async () => {
-  const w = world({ list: null }); for (let i = 0; i < 21; i++) w.prices[`${3000 + i}.TW`] = [10, T]
-  for (let i = 0; i < 20; i++) { await w.act('A', 'buy', { symbol: String(3000 + i), shares: 1 }); if (i === 9) await w.pass(2 * MIN) }
-  await assert.rejects(w.act('A', 'buy', { symbol: '3020', shares: 1 }), /20 different/); await w.pass(2 * MIN); await w.act('A', 'buy', { symbol: '3000', shares: 1 })
+test('fifty different stocks, and many questions in a row are not all let through at once', async () => {
+  const w = world({ list: null }); for (let i = 0; i < 51; i++) w.prices[`${3000 + i}.TW`] = [10, T]
+  for (let i = 0; i < 50; i++) { await w.act('A', 'buy', { symbol: String(3000 + i), shares: 1 }); if (i % 10 === 9) await w.pass(2 * MIN) }
+  await assert.rejects(w.act('A', 'buy', { symbol: '3050', shares: 1 }), /50 different/); await w.pass(2 * MIN); await w.act('A', 'buy', { symbol: '3000', shares: 1 })
   const all = await Promise.allSettled(Array.from({ length: 60 }, (_, i) => w.act('A', 'all', { symbol: 'X' + i }))); assert.ok(all.some(r => /too many/.test(r.reason?.message)))
 })
 test('companies by name', async () => {
