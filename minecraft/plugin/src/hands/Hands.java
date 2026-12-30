@@ -558,6 +558,7 @@ public final class Hands extends JavaPlugin implements Listener {
     if (item != null) hold(p, mat(item));
     ServerPlayer s = nms(p); ServerLevel w = s.level(); BlockPos t = new BlockPos(b.getX(), b.getY(), b.getZ());
     if (b.getType().isAir()) throw new No("nothing there");
+    if (s.containerMenu != s.inventoryMenu) p.closeInventory(); // one left open is not this one's
     String was = seen(w, t), above = seen(w, t.above());
     var r = s.gameMode.useItemOn(s, w, s.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(t).add(face.getStepX() * .5, face.getStepY() * .5, face.getStepZ() * .5), face, t, false));
     if (s.containerMenu != s.inventoryMenu) { s.closeContainer(); throw new No(id(b) + " opens a menu: use open()"); }

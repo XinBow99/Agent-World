@@ -230,24 +230,40 @@ final class Fate {
 
   // ---- the crate ----
   private void plane(Spell s) {
-    s.left = 60 * 20; List<Player> all = folk(); if (all.isEmpty()) { end("drop"); return; }
-    Player one = all.get(d.nextInt(all.size())); Location to = null;
-    for (int i = 0; i < 80; i++) { // on a level one can walk to, if there is one
-      double a = d.nextDouble() * Math.PI * 2, far = 35 + d.nextDouble() * 55; Location c = one.getLocation().add(Math.cos(a) * far, 0, Math.sin(a) * far); if (!c.isChunkLoaded()) continue;
-      Block b = w.getHighestBlockAt(c, HeightMap.MOTION_BLOCKING); if (!b.getType().isOccluding() || !b.getRelative(0, 1, 0).isEmpty()) continue;
-      if (to == null || Math.abs(b.getY() - one.getLocation().getY()) < Math.abs(to.getY() - one.getLocation().getY())) to = b.getLocation().add(.5, 1, .5);
-    }
-    if (to == null) { end("drop"); return; }
-    Location land = to, high = to.clone().add(0, 75, 0); double a = d.nextDouble() * Math.PI * 2; Vector way = new Vector(Math.cos(a), 0, Math.sin(a));
+    s.left = 90 * 20; seek(s, 12, null);
+  }
+  /** a place some streets away from somebody and close to nobody; it may be where no one has been yet, so the land is fetched first */
+  private void seek(Spell s, int tries, Location best) {
+    List<Player> all = folk(); if (on.get("drop") != s) return;
+    if (tries == 0 && best != null) { best.getChunk().addPluginChunkTicket(city); fly(s, best); return; } if (all.isEmpty() || tries == 0) { end("drop"); return; }
+    Player one = all.get(d.nextInt(all.size())); double a = d.nextDouble() * Math.PI * 2, far = 170 + d.nextDouble() * 60; Location mid = one.getLocation().add(Math.cos(a) * far, 0, Math.sin(a) * far);
+    if (all.stream().anyMatch(p -> Math.hypot(p.getLocation().getX() - mid.getX(), p.getLocation().getZ() - mid.getZ()) < 80)) { seek(s, tries - 1, best); return; }
+    int x = mid.getBlockX() >> 4, z = mid.getBlockZ() >> 4; List<java.util.concurrent.CompletableFuture<Chunk>> land = new ArrayList<>();
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) land.add(w.getChunkAtAsync(x + i, z + j));
+    java.util.concurrent.CompletableFuture.allOf(land.toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> {
+      if (on.get("drop") != s) return; Location to = best; double level = w.getSpawnLocation().getY();
+      for (int i = 0; i < 80; i++) { // down in the streets, not on the roof of a tower
+        Location c = mid.clone().add(d.nextInt(31) - 15, 0, d.nextInt(31) - 15); if (!c.isChunkLoaded()) continue;
+        Block b = w.getHighestBlockAt(c, HeightMap.MOTION_BLOCKING); if (!b.getType().isOccluding() || !b.getRelative(0, 1, 0).isEmpty()) continue;
+        if (to == null || Math.abs(b.getY() - level) < Math.abs(to.getY() - level)) to = b.getLocation().add(.5, 1, .5);
+      }
+      if (to != null && Math.abs(to.getY() - level) < 7) seek(s, 0, to); else seek(s, tries - 1, to);
+    });
+  }
+  private void fly(Spell s, Location land) {
+    Location high = land.clone().add(0, 75, 0); double a = d.nextDouble() * Math.PI * 2; Vector way = new Vector(Math.cos(a), 0, Math.sin(a));
     Quaternionf turn = new Quaternionf().rotationTo(new Vector3f(0, -1, 0), way.toVector3f()); Location at = high.clone().add(0, 12, 0).subtract(way.clone().multiply(90));
+    city.getLogger().info("the crate comes down at " + land.getBlockX() + ", " + land.getBlockY() + ", " + land.getBlockZ());
+    w.getChunkAtAsync(at).thenRun(() -> {
     List<BlockDisplay> ship = List.of(part(at, Material.LIGHT_GRAY_CONCRETE, turn, 2.4f, 14, -7), wing(at, way, 20, 3, 0), wing(at, way, 8, 2, -6));
     List<ItemStack> load = load(land); String what = list(load);
     tell(p -> "a plane with a loudspeaker: supplies are coming down " + where(p.getLocation(), land) + ". In the crate: " + what);
     new BukkitRunnable() { int t = 0; @Override public void run() {
-      if (t++ > 90 || on.get("drop") != s) { cancel(); ship.forEach(Entity::remove); props.removeAll(ship); return; }
+      if (t++ > 90 || on.get("drop") != s) { if (t <= 45) land.getChunk().removePluginChunkTicket(city); cancel(); ship.forEach(Entity::remove); props.removeAll(ship); return; }
       at.add(way.clone().multiply(2)); if (at.isChunkLoaded()) for (BlockDisplay b : ship) b.teleport(at); if (t % 8 == 1) w.playSound(at, Sound.ENTITY_MINECART_RIDING, SoundCategory.WEATHER, 8, .5f);
       if (t == 45) crate(high, land, load, s);
     } }.runTaskTimer(city, 1, 1);
+    });
   }
   private BlockDisplay wing(Location at, Vector way, float span, float deep, float back) {
     Quaternionf turn = new Quaternionf().rotationY((float) Math.atan2(way.getX(), way.getZ())); BlockDisplay b = part(at, Material.GRAY_CONCRETE, turn, 1, 1, 0);
@@ -274,15 +290,15 @@ final class Fate {
       w.playSound(b.getLocation(), Sound.BLOCK_WOOD_FALL, SoundCategory.WEATHER, 4, .6f); smoke(b);
       Location l = b.getLocation(); tell(p -> "the crate has come down at " + l.getBlockX() + ", " + l.getBlockY() + ", " + l.getBlockZ() + ", " + where(p.getLocation(), l) + "; smoke rises from it");
     }
-      void off() { cancel(); body.forEach(Entity::remove); props.removeAll(body); }
+      void off() { cancel(); body.forEach(Entity::remove); props.removeAll(body); land.getChunk().removePluginChunkTicket(city); }
     }.runTaskTimer(city, 1, 1);
   }
-  /** until somebody has taken something out, or for ten minutes */
+  /** until somebody has taken something out, or for twenty minutes */
   private static int count(Block b) { return b.getState() instanceof Barrel x ? Arrays.stream(x.getInventory().getContents()).filter(Objects::nonNull).mapToInt(ItemStack::getAmount).sum() : 0; }
   private void smoke(Block b) {
     int full = count(b);
     new BukkitRunnable() { int t = 0; @Override public void run() {
-      if (t++ > 1200 || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) && t > 400 || b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) && count(b) < full) { cancel(); return; }
+      if (t++ > 2400 || b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) && count(b) < full) { cancel(); return; }
       if (b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) w.spawnParticle(Particle.CAMPFIRE_SIGNAL_SMOKE, b.getLocation().add(.5, 1.2, .5), 0, 0, .09, 0, 1, null, true);
     } }.runTaskTimer(city, 1, 10);
   }
