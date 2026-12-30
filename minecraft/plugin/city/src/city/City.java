@@ -45,7 +45,7 @@ public final class City extends JavaPlugin implements CommandExecutor, org.bukki
   private Fate fate;
   @Override public void onDisable() { if (fate != null) fate.close(); }
   @Override public void onEnable() { getCommand("city").setExecutor(this); getServer().getPluginManager().registerEvents(this, this); }
-  @org.bukkit.event.EventHandler public void loaded(org.bukkit.event.world.WorldLoadEvent e) { if (e.getWorld().getGenerator() instanceof Gen) { e.getWorld().setSpawnLimit(org.bukkit.entity.SpawnCategory.MONSTER, MONSTERS); e.getWorld().setGameRule(GameRules.RESPAWN_RADIUS, 4); if (fate == null) fate = new Fate(this, e.getWorld()); } }
+  @org.bukkit.event.EventHandler public void loaded(org.bukkit.event.world.WorldLoadEvent e) { if (e.getWorld().getGenerator() instanceof Gen) { e.getWorld().setSpawnLimit(org.bukkit.entity.SpawnCategory.MONSTER, MONSTERS); e.getWorld().setGameRule(GameRules.RESPAWN_RADIUS, 4); e.getWorld().setGameRule(GameRules.SPAWN_PATROLS, false); if (fate == null) fate = new Fate(this, e.getWorld()); } }
   @org.bukkit.event.EventHandler public void death(org.bukkit.event.entity.PlayerDeathEvent e) {
     if (e.getDamageSource().getDamageType().getKey().getNamespace().equals("city")) e.deathMessage(net.kyori.adventure.text.Component.text(e.getEntity().getName() + " was eaten away by the rain"));
   }
