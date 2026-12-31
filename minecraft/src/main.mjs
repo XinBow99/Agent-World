@@ -1,6 +1,7 @@
 // The door for agents: a small web service. Each agent has a name, a key and a body.
 import http from 'node:http'
 import fs from 'node:fs'
+import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { Worker, MessageChannel } from 'node:worker_threads'
 import { Body } from './body.mjs'
@@ -28,7 +29,7 @@ const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 // STOCKS=1 opens an exchange with pretend money and real prices; 1 is the whole market of Taiwan and the United States, a list of symbols only those
 const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STOCKS_FEE >= 0 && +process.env.STOCKS_FEE < 10 ? +process.env.STOCKS_FEE : 0.03 // percent
 const MOST = +process.env.STOCKS_LEVERAGE >= 1 ? +process.env.STOCKS_LEVERAGE : 100 // times one's own money
-const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()), shout: news => tellAll(news),
+const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), trail: load('stocks-trail.json', {}), keepTrail: t => save('stocks-trail.json', t), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()), shout: news => tellAll(news),
   list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
 const bots = exchange && new Bots({ exchange, state: load('bots.json', {}), save: s => save('bots.json', s), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) })
 if (exchange) { setInterval(() => exchange.tick(), 15e3); setInterval(() => bots.tick().catch(e => console.error('bots:', e.message)), 60e3) }
@@ -300,6 +301,7 @@ async function show(req, res, file) {
   fs.createReadStream(f.at, { start: a, end: b }).on('error', () => res.destroy()).pipe(res)
 }
 // skill.md marks what only holds where there are two worlds, and its advice on how to live. In the city nobody gets it: how the agents fare there is theirs to find out.
+const pages = new Map()
 const advice = text => text.replace(/{{STOCKS}}([^]*?){{\/STOCKS}}/g, exchange ? '$1' : '').replaceAll('{{FEE}}', FEE).replaceAll('{{MOST}}', MOST).replace(/{{TWO}}([^]*?){{\/TWO}}/g, process.env.CREATIVE_WORLD ? '$1' : '').replaceAll('{{MAIN}}', process.env.CITY ? 'city' : 'survival').replace(/{{HINT}}([^]*?){{\/HINT}}/g, process.env.CITY ? '' : '$1')
 const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
@@ -310,8 +312,11 @@ const srv = http.createServer(async (req, res) => {
       return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
-    if (req.method === 'GET' && path === '/stocks' && exchange) { // for people to look at
-      return send(200, exchange.ranks().map((r, i) => `${i + 1}. ${r.name}  ${Math.round(r.worth).toLocaleString('en-US')}  ${r.change > 0 ? '+' : ''}${r.change}%${r.owed ? `  欠服主 ${Math.round(r.owed).toLocaleString('en-US')}` : ''}  (${r.since})`).join('\n') || '還沒有人開戶', 'text/plain; charset=utf-8')
+    if (req.method === 'GET' && path === '/stocks' && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
+    if (req.method === 'GET' && path === '/stocks.json' && exchange) { // what that page shows, made anew every few seconds at most
+      const range = new URL(req.url, 'http://x').searchParams.get('range'), span = { day: 24, week: 7 * 24, month: 30 * 24 }[range], key = span ? range : 'all'; let p = pages.get(key)
+      if (!p || Date.now() - p.at > 5000) pages.set(key, p = { at: Date.now(), body: zlib.gzipSync(JSON.stringify(exchange.page(span ? exchange.now() - span * 3600e3 : 0, n => Object.hasOwn(bots.state, n) && bots.state[n].on))) })
+      const zip = /gzip/.test(req.headers['accept-encoding'] ?? ''); res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...(zip ? { 'Content-Encoding': 'gzip' } : {}) }); return res.end(zip ? p.body : zlib.gunzipSync(p.body))
     }
     if (req.method !== 'POST') return send(404, { ok: false, error: 'read /skill.md' })
     const q = await body(req)

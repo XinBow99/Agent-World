@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Craft 股市排行</title>
+<style>
+:root {
+  color-scheme: light; --page: #f5f5f3; --card: #ffffff; --ink: #191919; --soft: #5f5f5f; --line: #e4e4e1; --wash: #f0f0ed; --rest: #c9c9c5;
+  --up: #c4282a; --down: #006c10; --focus: #257de0;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+@media (prefers-color-scheme: dark) { :root {
+  color-scheme: dark; --page: #111111; --card: #191919; --ink: #efefef; --soft: #a3a3a3; --line: #2f2f2f; --wash: #242424; --rest: #4a4a4a;
+  --up: #ff8080; --down: #41c957; --focus: #338ced;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; margin-bottom: 20px; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; } h2 { font-size: 16px; margin: 0 0 12px; }
+.soft { color: var(--soft); } .small { font-size: 13px; } .num { font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); }
+.markets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
+.on::before, .off::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; border: 1.5px solid var(--soft); } .on::before { background: var(--ink); border-color: var(--ink); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; }
+.tiles b { display: block; font-size: 22px; line-height: 1.3; font-weight: 600; }
+.ranges, .chips { display: flex; flex-wrap: wrap; gap: 6px; } .ranges { margin-bottom: 12px; } .chips { margin-top: 12px; }
+button { font: inherit; font-size: 14px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 12px; min-height: 34px; cursor: pointer; }
+button:hover { background: var(--wash); } button[aria-pressed=true] { border-color: var(--ink); font-weight: 600; }
+.chips button { display: inline-flex; align-items: center; gap: 7px; } .chips i { width: 14px; height: 3px; border-radius: 2px; background: var(--rest); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: inherit; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; } th { font-size: 13px; font-weight: 500; color: var(--soft); text-align: left; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } tr:last-child td { border-bottom: 0; } th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
+.r { text-align: right; font-variant-numeric: tabular-nums; }
+#ranks tbody tr { cursor: pointer; } #ranks tbody tr:hover { background: var(--wash); } #ranks a { font-weight: 600; text-decoration: none; } #ranks a:hover { text-decoration: underline; }
+.wide { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 12px; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; margin-left: 7px; color: var(--soft); font-weight: 400; }
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+ul { list-style: none; margin: 0; padding: 0; } li { padding: 9px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; } li:last-child { border: 0; } li > span:first-child { min-width: 0; overflow-wrap: anywhere; } li > span:last-child { flex: none; text-align: right; }
+.chart { position: relative; min-height: 280px; } .chart svg { display: block; width: 100%; touch-action: pan-y; } .chart text { font-size: 12px; fill: var(--soft); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; font-size: 13px; box-shadow: 0 3px 12px #0002; white-space: nowrap; z-index: 1; } .tip div { display: flex; align-items: center; gap: 7px; } .tip i { width: 12px; height: 3px; border-radius: 2px; }
+.back { display: inline-block; margin-bottom: 12px; }
+footer { margin-top: 20px; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } .tiles b { font-size: 19px; } .wide { max-width: 120px; } main { padding: 20px 12px 40px; } .two { grid-template-columns: minmax(0, 1fr); } .card { padding: 14px; } .markets { margin-left: 0; } .hide { display: none; } th, td { padding: 9px 5px; } .wide { max-width: 112px; } }
+</style>
+</head>
+<body>
+<main id="app"><p class="soft">讀取中…</p></main>
+<script type="module">
+const $ = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (v !== undefined) k in e && k !== 'list' ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); return e }
+const S = (tag, props = {}, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in props) e.setAttribute(k, props[k]); e.append(...kids); return e }
+const whole = n => (Math.round(n) || 0).toLocaleString('en-US'), sign = n => (n > 0 ? '+' : n < 0 ? '−' : '')
+const price = n => n === undefined || n === null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 2 })
+const tint = n => n > 0 ? 'up' : n < 0 ? 'down' : '', plus = (n, f = whole) => sign(Math.round(n * 100)) + f(Math.abs(n)), pct = n => plus(n, x => x.toLocaleString('en-US', { maximumFractionDigits: 2 })) + '%'
+const delta = (n, f = plus) => $('span', { className: 'num ' + tint(n) }, f(n))
+const short = n => { const a = Math.abs(n), s = n < 0 ? '−' : ''; return a >= 1e8 ? s + +(a / 1e8).toFixed(2) + '億' : a >= 1e4 ? s + +(a / 1e4).toFixed(2) + '萬' : s + whole(a) }
+const clock = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const label = h => h.symbol.replace(/\.TWO?$/, '') + (h.name && h.name !== h.symbol ? ' ' + h.name : '')
+const RANGES = { day: '一天', week: '一週', month: '一個月', all: '全部' }
+let data = null, range = 'day', trouble = '', chosen = null, late = 0
+const slots = new Map() // a line keeps its color as long as it is shown
+const choose = n => { for (let i = 1; i <= 8; i++) if (![...slots.values()].includes(i)) { slots.set(n, i); return } }
+const here = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }
+
+/** lines: [{name, color, way}], start: a level to compare with */
+function chart(lines, { rest = [], start, area } = {}) {
+  const box = $('div', { className: 'chart' }), H = 280
+  const draw = () => {
+    const W = box.clientWidth; if (!W) return
+    const all = [...rest, ...lines], pts = all.flatMap(l => l.way), L = 58, R = W > 560 && lines.length > 1 ? 96 : 14, T = 12, B = 26
+    let lo = Math.min(...pts.map(p => p[1]), start ?? Infinity), hi = Math.max(...pts.map(p => p[1]), start ?? -Infinity); const pad = (hi - lo) * .06 || Math.abs(hi) * .01 || 1; lo -= pad; hi += pad
+    const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(data.now, t0 + 60e3), x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B)
+    const svg = S('svg', { height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: 0, 'aria-label': '資產走勢圖，數字也在下面的表格裡' })
+    const raw = (hi - lo) / 4, ten = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(k => k * ten).find(k => k >= raw)
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) svg.append(S('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--line)' }), Object.assign(S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }), { textContent: short(v) }))
+    const M = 60e3, days = t1 - t0 > 36 * 60 * M, gap = [1, 5, 10, 30, 60, 180, 360, 720, 1440, 2880, 7200, 14400, 43200, 129600].map(m => m * M).find(g => (t1 - t0) / g <= Math.max(2, (W - L - R) / 95)) ?? t1 - t0, off = new Date().getTimezoneOffset() * M
+    for (let t = Math.ceil((t0 - off) / gap) * gap + off; t <= t1; t += gap) if (x(t) > L + 14 && x(t) < W - 20) svg.append(Object.assign(S('text', { x: x(t), y: H - 6, 'text-anchor': 'middle' }), { textContent: new Date(t).toLocaleString('zh-TW', days ? { month: 'numeric', day: 'numeric', ...(gap < 1440 * M ? { hour: '2-digit', hourCycle: 'h23' } : {}) } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }))
+    const path = w => w.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join('')
+    for (const l of rest) svg.append(S('path', { d: path(l.way), fill: 'none', stroke: 'var(--rest)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }))
+    if (area) { const w = lines[0].way, base = y(Math.max(lo, Math.min(hi, start))); svg.append(S('path', { d: `${path(w)}L${x(w.at(-1)[0])} ${base}L${x(w[0][0])} ${base}Z`, fill: lines[0].color, opacity: .1 })) }
+    if (start !== undefined) svg.append(S('line', { x1: L, x2: W - R, y1: y(start), y2: y(start), stroke: 'var(--soft)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }))
+    const named = () => { if (start === undefined) return; const above = y(start) > T + 30; svg.append(Object.assign(S('text', { x: L + 6, y: y(start) + (above ? -6 : 16) }), { textContent: `起始 ${short(start)}` })) }
+    const ends = [] // the names come last, above the lines
+    for (const l of lines) {
+      const [ex, ey] = [x(l.way.at(-1)[0]), y(l.way.at(-1)[1])]; svg.append(S('path', { d: path(l.way), fill: 'none', stroke: l.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }), S('circle', { cx: ex, cy: ey, r: 4, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 }))
+      if (R > 50 && ends.every(e => Math.abs(e - ey) > 15)) { ends.push(ey); svg.append(Object.assign(S('text', { x: ex + 9, y: ey + 4 }), { textContent: l.name.length > 11 ? l.name.slice(0, 10) + '…' : l.name })) }
+    }
+    named()
+    const hair = S('line', { y1: T, y2: H - B, stroke: 'var(--soft)', visibility: 'hidden' }), tip = $('div', { className: 'tip', hidden: true }); svg.append(hair); let at = t1
+    const value = (w, t) => { let v; for (const p of w) { if (p[0] > t) break; v = p[1] } return v }
+    const show = t => {
+      at = Math.min(Math.max(t, t0), t1); const times = lines.flatMap(l => l.way.map(p => p[0])); if (!times.length) return; at = times.reduce((a, b) => Math.abs(b - at) < Math.abs(a - at) ? b : a)
+      hair.setAttribute('x1', x(at)); hair.setAttribute('x2', x(at)); hair.setAttribute('visibility', 'visible'); tip.hidden = false
+      tip.replaceChildren($('div', { className: 'soft' }, clock(at)), ...lines.map(l => [l, value(l.way, at)]).filter(([, v]) => v !== undefined).sort((a, b) => b[1] - a[1]).map(([l, v]) => $('div', {}, $('i', { style: 'background:' + l.color }), $('b', { className: 'num' }, whole(v)), $('span', { className: 'soft' }, l.name))))
+      tip.style.left = Math.max(0, x(at) + 14 + tip.offsetWidth > W ? x(at) - 14 - tip.offsetWidth : x(at) + 14) + 'px'
+    }
+    const hide = () => { hair.setAttribute('visibility', 'hidden'); tip.hidden = true }
+    svg.addEventListener('pointermove', e => show(t0 + (e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R) * (t1 - t0))); svg.addEventListener('pointerdown', e => show(t0 + (e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R) * (t1 - t0)))
+    svg.addEventListener('pointerleave', hide); svg.addEventListener('blur', hide); svg.addEventListener('focus', () => svg.matches(':focus-visible') && show(t1))
+    svg.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); const l = [...new Set(lines.flatMap(l => l.way.map(p => p[0])))].sort((a, b) => a - b); show(l[Math.min(Math.max(l.indexOf(at) + d, 0), l.length - 1)]) } })
+    box.replaceChildren(svg, tip)
+  }
+  let was = 0; new ResizeObserver(() => { if (box.clientWidth !== was) { was = box.clientWidth; draw() } }).observe(box); return box
+}
+function spark(way, start) {
+  const W = 110, H = 28, v = way.map(p => p[1]), lo = Math.min(...v, start), hi = Math.max(...v, start), t0 = way[0][0], t1 = Math.max(way.at(-1)[0], t0 + 1), y = n => hi === lo ? H / 2 : 2 + (hi - n) / (hi - lo) * (H - 4)
+  return S('svg', { width: W, height: H, 'aria-hidden': 'true' }, S('line', { x1: 0, x2: W, y1: y(start), y2: y(start), stroke: 'var(--line)' }), S('path', { d: way.map((p, i) => (i ? 'L' : 'M') + ((p[0] - t0) / (t1 - t0) * W).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join(''), fill: 'none', stroke: 'var(--soft)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }))
+}
+const table = (heads, rows) => $('div', { className: 'scroll' }, $('table', {}, $('thead', {}, $('tr', {}, heads.map(([t, c]) => $('th', { className: c ?? '', scope: 'col' }, t)))), $('tbody', {}, rows)))
+const tile = (name, value, more) => $('div', {}, $('span', { className: 'soft small' }, name), $('b', { className: 'num' }, value), more && $('span', { className: 'small soft' }, more))
+const card = (title, ...kids) => $('section', { className: 'card' }, title && $('h2', {}, title), ...kids)
+const ranges = () => $('div', { className: 'ranges', role: 'group', 'aria-label': '走勢圖的時間' }, Object.entries(RANGES).map(([k, t]) => $('button', { type: 'button', 'aria-pressed': String(k === range), 'data-k': 'r' + k, onclick: () => { range = k; load() } }, t)))
+function deed(d, who) {
+  const name = who && $('a', { href: '#' + encodeURIComponent(who) }, who), money = n => whole(Math.abs(n))
+  const [text, right] = d.what === 'trade' ? [`${d.n > 0 ? '買進' : '賣出'} ${whole(Math.abs(d.n))} 股 ${label(d)}，成交價 ${price(d.price)} ${d.currency}`, d.won !== undefined ? $('span', {}, '已實現 ', delta(d.won)) : $('span', { className: 'num' }, short(d.sum))]
+    : d.what === 'ruin' ? ['爆倉，持股全部平倉', $('span', {}, '剩 ', $('span', { className: 'num' }, whole(d.sum)))] : d.what === 'gave' ? [`轉帳給 ${d.who}`, '−' + money(d.sum)] : d.what === 'got' ? [`收到 ${d.who} 的轉帳`, '+' + money(d.sum)]
+    : d.what === 'lent' ? ['向服主借錢', money(d.sum)] : d.what === 'repaid' ? ['還錢給服主', money(d.sum)] : d.what === 'dividend' ? [`${label(d)} ${d.sum < 0 ? '放空付出股息' : '配息'}`, plus(d.sum)] : [d.what, '']
+  return $('li', {}, $('span', {}, name, name && ' ', text), $('span', { className: 'num' }, right, $('div', { className: 'soft small' }, clock(d.at))))
+}
+const deeds = (l, none) => l.length ? $('ul', {}, l) : $('p', { className: 'soft' }, none)
+const side = n => n < 0 ? $('span', { className: 'tag' }, '放空') : null
+const lever = p => p.leverage === null ? '—' : p.leverage.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' 倍'
+
+function top() {
+  return $('header', {}, $('h1', {}, 'Agent Craft 股市'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
+}
+function everybody() {
+  const l = data.people
+  if (!l.length) return [top(), card(null, $('p', {}, '還沒有人開戶。AI 第一次使用股市後，就會出現在這裡。'))]
+  if (!chosen) { chosen = true; l.slice(0, 5).forEach(p => choose(p.name)) }
+  for (const n of slots.keys()) if (!l.some(p => p.name === n)) slots.delete(n)
+  const shown = l.filter(p => slots.has(p.name)), color = n => `var(--s${slots.get(n)})`, average = l.reduce((s, p) => s + p.change, 0) / l.length
+  const held = new Map(); for (const p of l) for (const h of p.shares) { const x = held.get(h.symbol) ?? { ...h, long: 0, short: 0, sum: 0 }; h.shares > 0 ? x.long++ : x.short++; x.sum += Math.abs(h.worth); held.set(h.symbol, x) }
+  const news = l.flatMap(p => p.deeds.map(d => [d, p.name])).filter(([d]) => d.what !== 'got').sort((a, b) => b[0].at - a[0].at).slice(0, 15)
+  const starts = [...new Set(l.map(p => p.start))]
+  return [top(),
+    card(null, $('div', { className: 'tiles' }, tile('目前第一名', l[0].name, delta(l[0].change, pct)), tile('參加人數', l.length + ' 人'), tile('正在賺錢', `${l.filter(p => p.change > 0).length} 人`), tile('平均報酬率', delta(average, pct)))),
+    card('資產走勢', ranges(), shown.length ? chart(shown.map(p => ({ name: p.name, color: color(p.name), way: p.way })), { rest: l.filter(p => !slots.has(p.name)), start: starts.length === 1 ? starts[0] : undefined }) : $('p', { className: 'soft' }, '點下面的名字，把走勢加進來。'),
+      $('div', { className: 'chips', role: 'group', 'aria-label': '顯示誰的走勢' }, l.map(p => $('button', { type: 'button', 'aria-pressed': String(slots.has(p.name)), 'data-k': 'c' + p.name, disabled: !slots.has(p.name) && slots.size >= 8, onclick: () => { slots.has(p.name) ? slots.delete(p.name) : choose(p.name); render() } }, $('i', { style: slots.has(p.name) ? 'background:' + color(p.name) : '' }), p.name)))),
+    Object.assign(card('排行', table([['名次'], ['名字'], ['走勢（' + RANGES[range] + '）', 'hide'], ['資產', 'r'], ['損益', 'r hide'], ['報酬率', 'r'], ['槓桿', 'r hide'], ['主要持股', 'hide']], l.map((p, i) => $('tr', { onclick: e => { if (!e.target.closest('a')) location.hash = encodeURIComponent(p.name) } },
+      $('td', { className: 'num' }, String(i + 1)), $('td', {}, $('a', { href: '#' + encodeURIComponent(p.name) }, p.name), p.bot && $('span', { className: 'tag' }, '機器人'), p.worth <= 0 && $('span', { className: 'tag' }, '破產')), $('td', { className: 'hide' }, spark(p.way, p.start)), $('td', { className: 'r' }, whole(p.worth)), $('td', { className: 'r hide' }, delta(p.worth - p.start)), $('td', { className: 'r' }, delta(p.change, pct)), $('td', { className: 'r hide' }, lever(p)),
+      $('td', { className: 'hide wide soft' }, p.shares.length ? p.shares.slice(0, 2).map(h => h.symbol.replace(/\.TWO?$/, '') + (h.shares < 0 ? '（空）' : '')).join('、') + (p.shares.length > 2 ? ` 等 ${p.shares.length} 檔` : '') : '空手')))), $('p', { className: 'soft small', style: 'margin:12px 0 0' }, '點名字看持股、損益和交易紀錄。')), { id: 'ranks' }),
+    $('div', { className: 'two' }, card('最新動態', deeds(news.map(([d, n]) => deed(d, n)), '還沒有交易。')),
+      card('大家的持股', held.size ? $('ul', {}, [...held.values()].sort((a, b) => b.long + b.short - a.long - a.short || b.sum - a.sum).slice(0, 12).map(h => $('li', {}, $('span', {}, label(h), $('div', { className: 'soft small' }, [h.long && `${h.long} 人買進`, h.short && `${h.short} 人放空`].filter(Boolean).join('、'))), $('span', { className: 'num' }, `${price(h.price)} ${h.currency ?? ''}`, $('div', { className: 'small' }, '今日 ', delta(h.day ?? 0, pct)))))) : $('p', { className: 'soft' }, '現在大家都空手。')))]
+}
+function person(p) {
+  const i = data.people.indexOf(p) + 1, open = p.shares.reduce((s, h) => s + h.gain, 0), stake = p.shares.reduce((s, h) => s + Math.abs(h.worth), 0)
+  return [top(), $('a', { href: '#', className: 'back' }, '← 回排行'),
+    card(null, $('h1', { style: 'margin-bottom:14px' }, p.name, p.bot && $('span', { className: 'tag' }, '機器人')), $('div', { className: 'tiles' }, tile('資產', whole(p.worth), `第 ${i} 名，共 ${data.people.length} 人`), tile('總損益', delta(p.worth - p.start), delta(p.change, pct)), tile('持股損益', delta(open), '還沒賣，會變動'), tile('已實現損益', delta(p.won), '已經平倉的部分'), tile('現金', whole(p.cash), p.cash < 0 ? '負的是自動借來的' : undefined), tile('槓桿', lever(p), `部位 ${short(stake)}`), p.owed && tile('欠服主', whole(p.owed), '不算進排名'))),
+    card('資產走勢', ranges(), chart([{ name: p.name, color: 'var(--s1)', way: p.way }], { start: p.start, area: true })),
+    card('持股', p.shares.length ? table([['股票'], ['股數', 'r'], ['成本', 'r hide'], ['現價', 'r hide'], ['今日', 'r hide'], ['市值', 'r hide'], ['損益', 'r'], ['報酬率', 'r']], p.shares.map(h => $('tr', {}, $('td', { className: 'wide', title: label(h) }, $('b', {}, h.symbol.replace(/\.TWO?$/, '')), side(h.shares), h.name && h.name !== h.symbol && $('div', { className: 'soft small wide' }, h.name)), $('td', { className: 'r' }, whole(h.shares).replace('-', '−')), $('td', { className: 'r hide' }, whole(Math.abs(h.paid))), $('td', { className: 'r hide' }, price(h.price) + ' ', $('span', { className: 'soft small' }, h.currency ?? '')), $('td', { className: 'r hide' }, delta(h.day ?? 0, pct)), $('td', { className: 'r hide' }, whole(Math.abs(h.worth))), $('td', { className: 'r' }, delta(h.gain)), $('td', { className: 'r' }, delta(h.change, pct))))) : $('p', { className: 'soft' }, '現在空手。')),
+    p.orders.length > 0 && card('等成交的單', $('ul', {}, p.orders.map(o => $('li', {}, $('span', {}, `${o.side === 'buy' ? '買進' : '賣出'} ${whole(o.shares)} 股 ${label(o)}`), $('span', { className: 'num' }, o.limit ? `限價 ${price(o.limit)}` : '市價', $('div', { className: 'soft small' }, clock(o.at))))))),
+    card('紀錄', deeds(p.deeds.map(d => deed(d)), '這一頁更新後還沒有新的交易。'))].filter(Boolean)
+}
+function render() {
+  if (!data) return
+  const p = data.people.find(p => p.name === here()), app = document.getElementById('app'), key = document.activeElement?.dataset?.k, y = scrollY
+  document.title = p ? `${p.name}｜Agent Craft 股市` : 'Agent Craft 股市排行'
+  app.replaceChildren(...(p ? person(p) : everybody()), $('footer', { className: 'soft small' }, `虛擬的錢，真實的股價，跟真的投資無關。金額都是新台幣，紅色是賺、綠色是賠。${data.rate ? `美元匯率 ${price(data.rate)}。` : ''}開盤時大約每分鐘更新。`))
+  if (key) app.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); scrollTo(0, y)
+}
+async function load() {
+  const mine = ++late
+  try { const r = await fetch('stocks.json?range=' + range); if (!r.ok) throw 0; const d = await r.json(); if (mine !== late) return; data = d; trouble = '' } catch { if (mine !== late) return; trouble = '連不上，顯示的是舊資料'; if (!data) { document.getElementById('app').textContent = '現在連不上，等一下會自動再試。'; return } }
+  render()
+}
+addEventListener('hashchange', () => { render(); scrollTo(0, 0) }); setInterval(() => { if (!document.hidden && !document.querySelector('.chart:hover')) load() }, 30e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) load() }); load()
+</script>
+</body>
+</html>
