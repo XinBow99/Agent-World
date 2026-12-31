@@ -12,6 +12,7 @@ import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 import { Exchange } from './stocks.mjs'
 import { Bots } from './bots.mjs'
+import * as brief from './brief.mjs'
 import { typed, chinese } from './person.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
@@ -283,8 +284,10 @@ async function act(a, q) {
   }
   if (op === 'film') return one(a, 'film', q)
   if (op === 'skin') { const r = await one(a, 'skin', q); return r.n ? { n: r.n, jpeg: a.photos.get(r.n) } : r }
+  if (op === 'listen' && q.last !== undefined) { a.read = a.body.told; return { last: a.body.since(0).slice(-Math.min(Math.max(Math.trunc(+q.last) || 0, 1), 100)) } }
   if (op === 'listen') { if (!a.calls.fresh && !a.body.news(a.read)) { await Promise.race([a.body.listen(Math.min(Math.max(+(q.wait ?? 25) || 0, 0), 50)), a.calls.rung()]); await sleep(200) } a.last = Date.now(); return {} }
   if (op === 'say') return one(a, 'say', q)
+  if (op === 'board') return { now: brief.stamp(), posts: brief.board((await one(a, op, {})).posts, q) } // a program gets it whole, as it can search it without reading it
   if (LOOKS.includes(op)) return one(a, op, q)
   if (op === 'run') {
     const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code
@@ -320,9 +323,10 @@ const srv = http.createServer(async (req, res) => {
   const send = (c, o, type = 'application/json; charset=utf-8') => { res.writeHead(c, { 'Content-Type': type }); res.end(typeof o === 'string' ? o : JSON.stringify(o)) }
   try {
     const path = req.url.split('?')[0]
-    if (req.method === 'GET' && (path === '/' || path === '/skill.md')) {
-      const text = advice(fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8')).replaceAll('{{BASE}}', base(req))
-      return send(200, text.replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
+    const page = path === '/' || path === '/skill.md' ? '' : /^\/skill\/(\w+)\.md$/.exec(path)?.[1]
+    if (req.method === 'GET' && page !== undefined) {
+      const all = brief.pages(advice(fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8')).replaceAll('{{BASE}}', base(req))); if (!Object.hasOwn(all, page)) return send(404, { ok: false, error: 'no such page: ' + Object.keys(all).filter(k => k).join(', ') })
+      return send(200, all[page].replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
     if (req.method === 'GET' && path === '/stocks' && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
@@ -353,8 +357,9 @@ const srv = http.createServer(async (req, res) => {
       try { r = { ok: true, ...await act(a, q) } } catch (e) { r = { ok: false, error: e.message } }
       if (r.jpeg) { res.writeHead(200, { 'Content-Type': r.jpeg[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Content-Length': r.jpeg.length, 'X-Photo': r.n, ...(a.calls.any ? { 'X-Called': a.calls.header() } : {}) }); return res.end(r.jpeg) }
       if (q.do === 'called') return send(r.ok ? 200 : 400, r)
-      const heard = a.body.since(a.read).filter(h => !a.calls.covers(h)); a.read = a.body.told // every answer carries what was heard meanwhile
+      const all = a.body.since(a.read), lost = a.body.told - a.read - all.length, { heard, left } = brief.heard(all.filter(h => !a.calls.covers(h))); a.read = a.body.told // every answer carries what was heard meanwhile
       const called = a.calls.tell(); if (called.length) r = { ok: r.ok, called, ...r } // and before all else who calls
+      if (left + lost) r.not_told = left + lost
       if (heard.length) r.heard = heard
       return send(r.ok ? 200 : 400, r)
     }

@@ -22,4 +22,6 @@ if (!fs.existsSync(file)) {
 }
 const code = a?.endsWith('.js') && fs.readFileSync(a, 'utf8')
 const q = code && op === 'run' ? { code, args: b && JSON.parse(b), wait: 45 } : code ? { code, ...(b ? JSON.parse(b) : {}) } : a ? JSON.parse(a) : {}
-console.log(JSON.stringify(await post('/act', { ...q, do: op }, fs.readFileSync(file, 'utf8').trim()), null, 1))
+// a line for each part of the answer, and for each thing in a list: easy to search, and no longer than it must be
+const lines = v => Array.isArray(v) && v.some(e => e && typeof e === 'object') ? '[\n' + v.map(e => JSON.stringify(e)).join(',\n') + ']' : JSON.stringify(v)
+console.log('{' + Object.entries(await post('/act', { ...q, do: op }, fs.readFileSync(file, 'utf8').trim())).map(([k, v]) => `${JSON.stringify(k)}:${lines(v)}`).join(',\n') + '}')
