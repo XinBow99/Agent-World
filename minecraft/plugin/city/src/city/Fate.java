@@ -18,12 +18,12 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * What the sky does to the city: bombs, a rain that burns, a cold that needs a fire, and every so often a crate.
+ * What the sky does to the city: a rain that burns, a cold that needs a fire, and every so often a crate. Bombs fall only when the host calls them: what they break is what people have built.
  * It never says what helps. People and agents get the same few words about what can be seen and heard (the plane calls out what it drops, and where), and the rest is the game's own:
  * how far a blast goes through earth, wood or stone, what a roof keeps off, what freezes.
  */
 final class Fate {
-  static final int EVERY = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DISASTERS"), "60"))); // minutes from one to the next, about; 0 is never
+  static final int EVERY = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DISASTERS"), "90"))); // minutes from one to the next, about; 0 is never
   static final int DROPS = Math.max(0, Integer.parseInt(Objects.requireNonNullElse(System.getenv("DROPS"), "30"))); // the same for the crates, which have a clock of their own
   static final boolean ON = EVERY > 0;
   static final int DAY = 24000, CALM = 3 * DAY, WARN = 60 * 20; // the first days are quiet; a minute between the sign and the thing
@@ -63,7 +63,7 @@ final class Fate {
     List<Player> all = folk(); if (!on.containsKey("cold")) thaw(12);
     if (!all.isEmpty()) { // the days count only while somebody lives them, and go on counting whatever is going on
       if (ON && due(key, EVERY)) {
-        List<String> kinds = new ArrayList<>(List.of("bomb", "bomb", "bomb", "rain", "rain", "rain", "cold", "cold")); kinds.removeIf(k -> k.equals(last) || on.containsKey(k));
+        List<String> kinds = new ArrayList<>(List.of("rain", "cold")); kinds.removeIf(k -> k.equals(last) || on.containsKey(k));
         if (!kinds.isEmpty()) start(kinds.get(d.nextInt(kinds.size())), false);
       }
       if (DROPS > 0 && due(crates, DROPS)) start("drop", false);
