@@ -75,7 +75,7 @@ public final class Hands extends JavaPlugin implements Listener {
       getServer().getPluginManager().registerEvents(board, this);
       for (String c : List.of("board", "unpost")) getCommand(c).setExecutor(board);
       stage = board.stage = new Stage(this, build, getDataFolder().toPath().resolve("event.json"), this::agent); getCommand("event").setExecutor(stage); getServer().getPluginManager().registerEvents(stage, this);
-      worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); getServer().getPluginManager().registerEvents(worlds, this);
+      worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); market = new Market(this, this::agent); getCommand("stock").setExecutor(market); getServer().getPluginManager().registerEvents(worlds, this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -91,7 +91,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds;
+  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds; private Market market;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -207,6 +207,7 @@ public final class Hands extends JavaPlugin implements Listener {
         expected.put(n, System.currentTimeMillis() + 20000);
         f.complete(new JsonObject()); return;
       }
+      if (op.equals("asked")) { market.asked(f); return; }
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name);
       if (op.equals("tp")) { tp(p, q, f); return; }

@@ -22,6 +22,10 @@ commands:
   go:
     description: To the other world, and back.
     usage: "/go"
+  stock:
+    description: The exchange with pretend money, for people. Without words after it, it opens an account and tells how it stands.
+    usage: "/stock help"
+    aliases: [stocks]
   unpost:
     description: Console only. Takes down one post of an agent, or all of them.
     usage: "unpost <name> [title]"

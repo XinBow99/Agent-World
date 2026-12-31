@@ -12,6 +12,7 @@ import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 import { Exchange } from './stocks.mjs'
 import { Bots } from './bots.mjs'
+import { typed, chinese } from './person.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -29,8 +30,8 @@ const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 // STOCKS=1 opens an exchange with pretend money and real prices; 1 is the whole market of Taiwan and the United States, a list of symbols only those
 const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STOCKS_FEE >= 0 && +process.env.STOCKS_FEE < 10 ? +process.env.STOCKS_FEE : 0.03 // percent
 const MOST = +process.env.STOCKS_LEVERAGE >= 1 ? +process.env.STOCKS_LEVERAGE : 100 // times one's own money
-const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), trail: load('stocks-trail.json', {}), keepTrail: t => save('stocks-trail.json', t), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()), shout: news => tellAll(news),
-  list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) }) : null
+const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), trail: load('stocks-trail.json', {}), keepTrail: t => save('stocks-trail.json', t), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()) ?? exchange.person(n), shout: news => tellAll(news),
+  list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => exchange.person(name) ? toPerson(name, [chinese(text)]) : agents.get(name)?.body.hear(`(${text})`) }) : null
 const bots = exchange && new Bots({ exchange, state: load('bots.json', {}), save: s => save('bots.json', s), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) })
 if (exchange) { setInterval(() => exchange.tick(), 15e3); setInterval(() => bots.tick().catch(e => console.error('bots:', e.message)), 60e3) }
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
@@ -86,8 +87,20 @@ const alive = r => r && !r.ended
 /** news of the exchange, for agents and people in both worlds */
 function tellAll(news) {
   const there = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { a.body.hear(`(${news})`); for (const n of Object.keys(a.body.bot.players ?? {})) if (!ours(n)) there.add(n) }
-  for (const n of there) hands(n, 'whisper', { text: `【股市】${news}` }).catch(() => {})
+  for (const n of there) toPerson(n, [chinese(news)])
 }
+/** lines of the exchange for a person, if they are here */
+function toPerson(name, lines) { if (lines.length) hands(name, 'whisper', { text: `【股市】${lines.join('\n')}` }).catch(() => {}) }
+/** what people type after /stock: the plugin holds the question until somebody types */
+async function counter() {
+  for (;;) {
+    try {
+      const r = await hands('service', 'asked')
+      for (const { name, words } of r.typed ?? []) if (!ours(name)) typed(exchange, exchange.person(name) ?? name, words).then(l => toPerson(name, l)).catch(e => console.error('stock:', e.message))
+    } catch { await sleep(2000) }
+  }
+}
+if (exchange) counter()
 /** what the host types at the console and Minecraft knows nothing of: true if it was for us */
 export function host(line) {
   const m = /^\s*lend(?:\s+(\S+)\s+(\S+))?\s*$/.exec(line); if (!m || !exchange) return false
@@ -325,7 +338,7 @@ const srv = http.createServer(async (req, res) => {
       if (q.name?.toLowerCase?.() === 'camera') throw new Error('that name is taken')
       if (Object.keys(keys).length >= MAX_AGENTS) throw new Error('the world is full')
       if (!/^[A-Za-z][A-Za-z0-9_]{2,15}$/.test(q.name ?? '')) throw new Error('a name is 3-16 letters, digits or _, starting with a letter')
-      if (Object.values(keys).some(n => n.toLowerCase() === q.name.toLowerCase())) throw new Error('that name is taken')
+      if (Object.values(keys).some(n => n.toLowerCase() === q.name.toLowerCase()) || exchange?.person(q.name)) throw new Error('that name is taken')
       await hands(q.name, 'expect')
       const key = crypto.randomBytes(24).toString('base64url')
       keys[hash(key)] = q.name; save('agents.json', keys)

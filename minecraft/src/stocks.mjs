@@ -139,6 +139,10 @@ export class Exchange {
   #note(name, a, text) { a.news.push({ at: new Date(this.now()).toISOString(), text }); a.news = a.news.slice(-50); this.tell(name, text) }
   // ---- orders ----
   account(name) { const all = this.state.accounts; if (!Object.hasOwn(all, name)) { all[name] = { since: this.now(), start: this.cash, cash: this.cash, shares: {}, orders: [], moves: [], news: [] }; this.trail[name] = [[all[name].since, this.cash]]; this.save(this.state) } return all[name] }
+  /** a person opens an account; true if there was none */
+  join(name) { const fresh = !Object.hasOwn(this.state.accounts, name), a = this.account(name); if (!a.person) { a.person = true; this.save(this.state) } return fresh }
+  /** the person with an account who has that name, in any case */
+  person(name) { return Object.keys(this.state.accounts).find(n => this.state.accounts[n].person && n.toLowerCase() === String(name).toLowerCase()) }
   async order(name, side, q) {
     const s = await this.#one(q.symbol), n = Number(q.shares), a = this.account(name), limit = q.limit === undefined || q.limit === null ? undefined : Number(q.limit)
     if (this.only && !this.only.includes(s) && this.#more(a, s, side === 'buy' ? n : -n)) throw new Error(`${s} is not traded here any more; you can only close what you have`)
@@ -199,8 +203,8 @@ export class Exchange {
   #beyond(a, s, n, one) {
     if (!this.#more(a, s, n)) return
     const h = a.shares[s]?.n ?? 0, own = this.total(a) - Math.abs(n) * one * this.fee, stake = this.stake(a) + (Math.abs(h + n) - Math.abs(h)) * one
-    if (own <= 0) return `you have nothing left: your worth is ${cent(this.total(a))}`
-    if (stake > own * this.most) return `that is ${cent(stake)} at stake with ${cent(own)} of your own; ${this.most} times is the most`
+    if (this.total(a) <= 0) return `you have nothing left: your worth is ${cent(this.total(a))}`
+    if (stake > own * this.most) return `that is ${cent(stake)} at stake with ${cent(own > 0 ? own : this.total(a))} of your own; ${this.most} times is the most`
   }
   /** whoever has nothing of their own left is sold out, wherever a market is open; what the price jumped over is owed */
   #ruin() {
@@ -254,7 +258,7 @@ export class Exchange {
     return { now: this.now(), prices: times.length ? Math.max(...times) : null, tw: market(true), us: market(false), rate: this.state.quotes[RATE]?.price, fee: this.fee * 100, most: this.most,
       people: this.ranks().map(r => {
         const a = this.state.accounts[r.name], { cash, leverage, shares } = this.mine(r.name)
-        return { ...r, since: a.since, start: a.start, cash, leverage, won: a.won ?? 0, bot: !!bot(r.name), way: this.way(r.name, from), deeds: (a.deeds ?? []).slice(-60).reverse(), orders: a.orders.map(({ id, side, symbol, shares, limit, at }) => ({ id, side, symbol, name: this.state.quotes[symbol]?.name, shares, limit, at })),
+        return { ...r, since: a.since, start: a.start, cash, leverage, won: a.won ?? 0, bot: !!bot(r.name), person: !!a.person, way: this.way(r.name, from), deeds: (a.deeds ?? []).slice(-60).reverse(), orders: a.orders.map(({ id, side, symbol, shares, limit, at }) => ({ id, side, symbol, name: this.state.quotes[symbol]?.name, shares, limit, at })),
           shares: shares.map(h => { const q = this.state.quotes[h.symbol]; return { ...h, price: q?.price, currency: q?.currency, day: q && cent((q.price / q.before - 1) * 100) } }).sort((x, y) => Math.abs(y.worth) - Math.abs(x.worth)) }
       }) }
   }
