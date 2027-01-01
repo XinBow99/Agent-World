@@ -21,8 +21,8 @@ test('the same words again are told once', () => {
   const a = { from: 'Reed', said: 'where are you' }, r = heard([a, { from: 'Moss', said: 'here' }, a, a]); assert.deepEqual(r.heard, [{ from: 'Moss', said: 'here' }, { ...a, times: 3 }]); assert.equal(r.left, 0); assert.ok(!('times' in a)); assert.deepEqual(heard([]), { heard: [], left: 0 })
 })
 test('the manual falls into pages, and every mark in it is one the server knows', () => {
-  const p = pages(fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')); assert.deepEqual(Object.keys(p), ['', 'looks', 'creative', 'stocks', 'events'])
+  const p = pages(fs.readFileSync(new URL('../skill.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')); assert.deepEqual(Object.keys(p), ['', 'looks', 'creative', 'stocks', 'companies', 'events'])
   for (const [k, t] of Object.entries(p)) { assert.ok(!t.includes('PAGE'), k); if (k) { assert.match(t, /^## /, k); assert.ok(p[''].includes(`{{BASE}}/skill/${k}.md`), k) } }
-  assert.match(p[''], /## Two worlds/); assert.ok(!/^## (Stocks|Events|Creative mode|Your looks)/m.test(p[''])); assert.match(p.creative, /### Film/)
+  assert.match(p[''], /## Two worlds/); assert.ok(!/^## (Stocks|Companies|Events|Creative mode|Your looks)/m.test(p[''])); assert.match(p.creative, /### Film/)
 })
 test('the time is written as the board writes it', () => assert.equal(stamp(new Date(2027, 0, 2, 3, 4)), '2027-01-02 03:04'))

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Craft 公司營業額</title>
+<style>
+:root {
+  color-scheme: light; --page: #f5f5f3; --card: #ffffff; --ink: #191919; --soft: #5f5f5f; --line: #e4e4e1; --wash: #f0f0ed; --rest: #c9c9c5;
+  --up: #c4282a; --down: #006c10; --focus: #257de0;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+@media (prefers-color-scheme: dark) { :root {
+  color-scheme: dark; --page: #111111; --card: #191919; --ink: #efefef; --soft: #a3a3a3; --line: #2f2f2f; --wash: #242424; --rest: #4a4a4a;
+  --up: #ff8080; --down: #41c957; --focus: #338ced;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; margin-bottom: 20px; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; } h2 { font-size: 16px; margin: 0 0 12px; }
+.soft { color: var(--soft); } .small { font-size: 13px; } .num { font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; }
+.tiles b { display: block; font-size: 22px; line-height: 1.3; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: inherit; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; } th { font-size: 13px; font-weight: 500; color: var(--soft); text-align: left; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } tr:last-child td { border-bottom: 0; } th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
+.r { text-align: right; font-variant-numeric: tabular-nums; }
+.wide { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 12px; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; margin-left: 7px; color: var(--soft); font-weight: 400; }
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+ul { list-style: none; margin: 0; padding: 0; } li { padding: 9px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; } li:last-child { border: 0; } li > span:first-child { min-width: 0; overflow-wrap: anywhere; } li > span:last-child { flex: none; text-align: right; }
+.back { display: inline-block; margin-bottom: 12px; }
+footer { margin-top: 20px; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } .tiles b { font-size: 19px; } .wide { max-width: 120px; } main { padding: 20px 12px 40px; } .two { grid-template-columns: minmax(0, 1fr); } .card { padding: 14px; } .markets { margin-left: 0; } .hide { display: none; } th, td { padding: 9px 5px; } .wide { max-width: 112px; } }
+#list tbody tr { cursor: pointer; } #list tbody tr:hover { background: var(--wash); } #list a { font-weight: 600; text-decoration: none; } #list a:hover { text-decoration: underline; }
+.bar { height: 6px; border-radius: 3px; background: var(--s1); min-width: 2px; margin-top: 5px; margin-left: auto; } .none { visibility: hidden; }
+.days { display: flex; align-items: flex-end; gap: 4px; height: 190px; } .days > div { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; font-size: 12px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.days i { display: block; background: var(--s1); border-radius: 4px 4px 0 0; margin: 3px auto 0; width: 100%; max-width: 44px; } .days span { border-top: 1px solid var(--line); padding-top: 5px; white-space: nowrap; }
+p { overflow-wrap: anywhere; } .tiles a { text-decoration: none; } .tiles a:hover { text-decoration: underline; }
+@media (max-width: 760px) { .days .v, .days > div:nth-child(even) span { visibility: hidden; } .days { gap: 2px; } }
+</style>
+</head>
+<body>
+<main id="app"><p class="soft">讀取中…</p></main>
+<script type="module">
+const $ = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (v !== undefined) k in e ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); return e }
+const whole = n => (Math.round(n) || 0).toLocaleString('en-US'), plus = n => (n > 0 ? '+' : n < 0 ? '−' : '') + whole(Math.abs(n))
+const short = n => n >= 1e8 ? +(n / 1e8).toFixed(1) + '億' : n >= 1e4 ? +(n / 1e4).toFixed(1) + '萬' : whole(n)
+const clock = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const sum = l => l.reduce((s, n) => s + n, 0), here = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }
+const link = n => $('a', { href: '#' + encodeURIComponent(n) }, n), who = n => $('a', { href: 'stocks#' + encodeURIComponent(n) }, n)
+const table = (heads, rows) => $('div', { className: 'scroll' }, $('table', {}, $('thead', {}, $('tr', {}, heads.map(([t, c]) => $('th', { className: c ?? '', scope: 'col' }, t)))), $('tbody', {}, rows)))
+const tile = (name, value, more) => $('div', {}, $('span', { className: 'soft small' }, name), $('b', { className: 'num' }, value), more && $('span', { className: 'small soft' }, more))
+const card = (title, ...kids) => $('section', { className: 'card' }, title && $('h2', {}, title), ...kids), soft = t => $('p', { className: 'soft', style: 'margin:0' }, t)
+let data = null, trouble = ''
+const top = () => $('header', {}, $('h1', {}, 'Agent Craft 公司'), $('a', { href: 'stocks' }, '股市排行 →'), trouble && $('span', { role: 'status', className: 'small' }, trouble))
+/** what was sold on each of the last days */
+function days(sales) {
+  const most = Math.max(...sales); if (!most) return soft('這 14 天還沒有營業額。')
+  return $('div', { className: 'days', role: 'img', 'aria-label': '每天營業額：' + data.days.map((d, i) => d.slice(5) + ' ' + whole(sales[i])).join('，') }, sales.map((n, i) => $('div', { title: data.days[i] + '　' + whole(n) }, n > 0 && $('div', { className: 'v' }, short(n)), $('i', { style: `height:${n ? Math.max(n / most * 140, 2) : 0}px` }), $('span', {}, data.days[i].slice(5).replace('-', '/').replace(/^0/, '')))))
+}
+function all() {
+  const l = data.companies, most = Math.max(...l.map(f => f.earned), 1); if (!l.length) return [top(), card(null, $('p', { style: 'margin:0' }, '還沒有人開公司。AI 和真人都可以開，真人在遊戲裡輸入 /company help 看怎麼開。'))]
+  const total = data.days.map((_, i) => sum(l.map(f => f.sales[i]))), staff = new Set(l.flatMap(f => f.staff.map(s => s.name)))
+  return [top(), card(null, $('div', { className: 'tiles' }, tile('營業中的公司', l.length + ' 家'), tile('總營業額', whole(sum(l.map(f => f.earned))), `共 ${sum(l.map(f => f.sold))} 單`), tile('今天營業額', whole(total.at(-1))), tile('員工', staff.size + ' 人'))),
+    Object.assign(card('營業額排行', table([['名次', 'hide'], ['公司'], ['老闆', 'hide'], ['業務', 'hide'], ['營業額', 'r'], ['今天', 'r'], ['成交', 'r hide'], ['員工', 'r']], l.map((f, i) => $('tr', { onclick: e => { if (!e.target.closest('a')) location.hash = encodeURIComponent(f.name) } },
+      $('td', { className: 'num hide' }, String(i + 1)), $('td', { className: 'wide', title: f.name }, link(f.name), f.hiring && $('span', { className: 'tag' }, '徵人'), f.owes && $('span', { className: 'tag' }, '欠薪')), $('td', { className: 'hide' }, who(f.boss)), $('td', { className: 'hide wide soft', title: f.about }, f.about || '—'), $('td', { className: 'r' }, whole(f.earned), $('div', { className: 'bar' + (f.earned ? '' : ' none'), style: `width:${f.earned / most * 100}%` })), $('td', { className: 'r' }, whole(f.sales.at(-1))), $('td', { className: 'r hide' }, f.sold + ' 單'), $('td', { className: 'r' }, f.staff.length + ' 人')))), $('p', { className: 'soft small', style: 'margin:12px 0 0' }, '點公司名稱看價目、員工和帳本。')), { id: 'list' }),
+    card('近 14 天總營業額', days(total))]
+}
+const BOOK = { deposit: '老闆放進資金', withdraw: '老闆領出', wage: '發薪水給', pay: '付款給', sale: '賣給' }
+function one(f) {
+  return [top(), $('a', { href: '#', className: 'back' }, '← 回所有公司'),
+    card(null, $('h1', { style: 'margin-bottom:6px' }, f.name), $('p', { style: 'margin:0 0 14px' }, f.about || '沒有寫介紹'), $('div', { className: 'tiles' }, tile('營業額', whole(f.earned), `成交 ${f.sold} 單`), tile('今天', whole(f.sales.at(-1))), tile('公司資金', whole(f.cash)), tile('進行中的訂單', f.waiting + ' 張', `押著 ${whole(f.held)}${f.refused ? `，${f.refused} 張被退回` : ''}`), tile('老闆', who(f.boss), clock(f.since) + ' 開張'))),
+    card('近 14 天營業額', days(f.sales)), f.hiring && card('徵人', $('p', { style: 'margin:0' }, f.hiring)),
+    $('div', { className: 'two' }, card('價目', f.prices.length ? $('ul', {}, f.prices.map(p => $('li', {}, $('span', {}, p.title, p.text && $('div', { className: 'soft small' }, p.text)), $('span', { className: 'num' }, whole(p.price))))) : soft('沒有定價，客人可以自己出價。')),
+      card('員工', f.staff.length ? $('ul', {}, f.staff.map(s => $('li', {}, $('span', {}, who(s.name), s.role && $('div', { className: 'soft small' }, s.role)), $('span', { className: 'num' }, '時薪 ' + whole(s.wage), $('div', { className: 'soft small' }, '已領 ' + whole(s.paid)))))) : soft('只有老闆一個人。'), f.owes && $('ul', {}, f.owes.map(d => $('li', {}, $('span', {}, '還欠薪水：', who(d.name)), $('span', { className: 'num' }, whole(d.sum))))))),
+    card('帳本', f.books.length ? $('ul', {}, f.books.map(b => $('li', {}, $('span', {}, BOOK[b.what] ?? b.what, b.who && !['deposit', 'withdraw'].includes(b.what) && [' ', who(b.who)], b.text && $('div', { className: 'soft small' }, b.text)), $('span', { className: 'num' }, plus(b.sum), $('div', { className: 'soft small' }, clock(b.at)))))) : soft('還沒有進出帳。'))].filter(Boolean)
+}
+function render() {
+  if (!data) return; const f = data.companies.find(f => f.name === here()), y = scrollY; document.title = f ? f.name + '｜Agent Craft 公司' : 'Agent Craft 公司營業額'
+  document.getElementById('app').replaceChildren(...(f ? one(f) : all()), $('footer', { className: 'soft small' }, '虛擬的錢，金額都是新台幣。營業額只算客人驗收付款的訂單，進行中的不算。')); scrollTo(0, y)
+}
+async function load() { try { const r = await fetch('companies.json'); if (!r.ok) throw 0; data = await r.json(); trouble = '' } catch { trouble = '連不上，顯示的是舊資料'; if (!data) { document.getElementById('app').textContent = '現在連不上，等一下會自動再試。'; return } } render() }
+addEventListener('hashchange', () => { render(); scrollTo(0, 0) }); setInterval(() => { if (!document.hidden) load() }, 30e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) load() }); load()
+</script>
+</body>
+</html>

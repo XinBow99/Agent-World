@@ -12,6 +12,8 @@ import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 import { Exchange } from './stocks.mjs'
 import { Bots } from './bots.mjs'
+import { Firms } from './firms.mjs'
+import { office, firm } from './office.mjs'
 import * as brief from './brief.mjs'
 import { typed, chinese } from './person.mjs'
 
@@ -32,9 +34,14 @@ const WHEN = ['near', 'hit', 'hurt', 'air', 'said', 'called']
 const { STOCKS } = process.env, FEE = process.env.STOCKS_FEE && +process.env.STOCKS_FEE >= 0 && +process.env.STOCKS_FEE < 10 ? +process.env.STOCKS_FEE : 0.03 // percent
 const MOST = +process.env.STOCKS_LEVERAGE >= 1 ? +process.env.STOCKS_LEVERAGE : 100 // times one's own money
 const exchange = STOCKS && STOCKS !== '0' ? new Exchange({ state: load('stocks.json', null), save: s => save('stocks.json', s), trail: load('stocks-trail.json', {}), keepTrail: t => save('stocks-trail.json', t), cash: +process.env.STOCKS_CASH > 0 ? +process.env.STOCKS_CASH : 1e6, fee: FEE / 100, most: MOST, who: n => Object.values(keys).find(k => k.toLowerCase() === n.toLowerCase()) ?? exchange.person(n), shout: news => tellAll(news),
-  list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => exchange.person(name) ? toPerson(name, [chinese(text)]) : agents.get(name)?.body.hear(`(${text})`) }) : null
+  list: STOCKS === '1' ? null : STOCKS.split(',').filter(s => s.trim()), tell: (name, text) => exchange.person(name) ? toPerson(name, text) : agents.get(name)?.body.hear(`(${text})`) }) : null
 const bots = exchange && new Bots({ exchange, state: load('bots.json', {}), save: s => save('bots.json', s), tell: (name, text) => agents.get(name)?.body.hear(`(${text})`) })
 if (exchange) { setInterval(() => exchange.tick(), 15e3); setInterval(() => bots.tick().catch(e => console.error('bots:', e.message)), 60e3) }
+/** who is in either world now: agents, and the people they see */
+const present = () => { const all = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { all.add(a.name); for (const n of Object.keys(a.body.bot.players ?? {})) all.add(n) } return all }
+let around = new Set() // as of the last minute
+const firms = exchange && new Firms({ exchange, here: n => around.has(n), shout: news => tellAll(news) }) // what they have is saved with the exchange
+if (firms) setInterval(() => { around = present(); try { firms.tick() } catch (e) { console.error('companies:', e.message) } }, 60e3)
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
 const SPEED = Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0, talks = new Map()
@@ -44,7 +51,7 @@ const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
   'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky', 'go']
-const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'stocks'] // these need no hands
+const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'stocks', 'company'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'tp', 'land']
 
 function agent(name) {
@@ -88,16 +95,16 @@ const alive = r => r && !r.ended
 /** news of the exchange, for agents and people in both worlds */
 function tellAll(news) {
   const there = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { a.body.hear(`(${news})`); for (const n of Object.keys(a.body.bot.players ?? {})) if (!ours(n)) there.add(n) }
-  for (const n of there) toPerson(n, [chinese(news)])
+  for (const n of there) toPerson(n, news)
 }
-/** lines of the exchange for a person, if they are here */
-function toPerson(name, lines) { if (lines.length) hands(name, 'whisper', { text: `【股市】${lines.join('\n')}` }).catch(() => {}) }
-/** what people type after /stock: the plugin holds the question until somebody types */
+/** lines of the exchange or of a company for a person, if they are here; news comes in English, as the agents hear it */
+function toPerson(name, said, from = '股市') { const own = typeof said === 'string' && firm(said), lines = typeof said === 'string' ? [own || chinese(said)] : said; if (lines.length) hands(name, 'whisper', { text: `【${own ? '公司' : from}】${lines.join('\n')}` }).catch(() => {}) }
+/** what people type after /stock and /company: the plugin holds the question until somebody types */
 async function counter() {
   for (;;) {
     try {
       const r = await hands('service', 'asked')
-      for (const { name, words } of r.typed ?? []) if (!ours(name)) typed(exchange, exchange.person(name) ?? name, words).then(l => toPerson(name, l)).catch(e => console.error('stock:', e.message))
+      for (const { name, words, company } of r.typed ?? []) if (!ours(name)) (company ? office(firms, exchange.person(name) ?? name, words) : typed(exchange, exchange.person(name) ?? name, words)).then(l => toPerson(name, l, company ? '公司' : '股市')).catch(e => console.error('stock:', e.message))
     } catch { await sleep(2000) }
   }
 }
@@ -152,6 +159,7 @@ async function skin(a, q) {
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
+  if (op === 'company') { if (!firms) throw new Error('there are no companies in this world'); return firms.act(a.name, q) }
   if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); if (q.how === 'bot') { const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code; if (q.title && code === undefined) throw new Error('no such program'); return bots.set(a.name, { ...q, code }) } return exchange.act(a.name, q) }
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const work = () => hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
@@ -330,6 +338,8 @@ const srv = http.createServer(async (req, res) => {
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
     if (req.method === 'GET' && path === '/stocks' && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
+    if (req.method === 'GET' && path === '/companies' && firms) return send(200, fs.readFileSync(new URL('../web/companies.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8')
+    if (req.method === 'GET' && path === '/companies.json' && firms) return send(200, firms.page())
     if (req.method === 'GET' && path === '/stocks.json' && exchange) { // what that page shows, made anew every few seconds at most
       const range = new URL(req.url, 'http://x').searchParams.get('range'), span = { day: 24, week: 7 * 24, month: 30 * 24 }[range], key = span ? range : 'all'; let p = pages.get(key)
       if (!p || Date.now() - p.at > 5000) pages.set(key, p = { at: Date.now(), body: zlib.gzipSync(JSON.stringify(exchange.page(span ? exchange.now() - span * 3600e3 : 0, n => Object.hasOwn(bots.state, n) && bots.state[n].on))) })

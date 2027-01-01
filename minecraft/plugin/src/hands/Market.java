@@ -7,9 +7,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 
-/** /stock, for people. The exchange is in the service, which waits here for what they type; the answer comes back as a whisper. */
+/** /stock and /company, for people. The exchange is in the service, which waits here for what they type; the answer comes back as a whisper. */
 final class Market implements TabExecutor {
-  private static final List<String> WORDS = List.of("buy", "sell", "price", "find", "cancel", "give", "repay", "ranks", "help");
+  private static final List<String> WORDS = List.of("buy", "sell", "price", "find", "cancel", "give", "repay", "ranks", "help"), FIRM = List.of("list", "see", "open", "about", "price", "hiring", "hire", "fire", "pay", "deposit", "withdraw", "close", "apply", "join", "decline", "quit", "order", "ask", "start", "done", "accept", "refuse", "drop", "help"), NAMED = List.of("give", "hire", "fire", "pay");
   private final Hands hands; private final java.util.function.Predicate<Player> agent;
   private final Map<UUID, Integer> last = new HashMap<>(); private JsonArray typed = new JsonArray(); private CompletableFuture<JsonObject> waiting; private int heard = -10000;
   Market(Hands hands, java.util.function.Predicate<Player> agent) { this.hands = hands; this.agent = agent; }
@@ -23,12 +23,12 @@ final class Market implements TabExecutor {
 
   @Override public boolean onCommand(CommandSender c, Command k, String label, String[] a) {
     if (!(c instanceof Player p) || agent.test(p)) return true; int now = Bukkit.getCurrentTick();
-    if (waiting == null && now - heard > 200) { p.sendMessage("這個世界現在沒有開股市。"); return true; }
-    if (now - last.getOrDefault(p.getUniqueId(), -100) < 10 || typed.size() >= 100) { p.sendMessage("【股市】太快了，等一下再試。"); return true; }
-    last.put(p.getUniqueId(), now); String s = String.join(" ", a); JsonObject o = new JsonObject(); o.addProperty("name", p.getName()); o.addProperty("words", s.length() > 200 ? s.substring(0, 200) : s); typed.add(o); tell(); return true;
+    if (waiting == null && now - heard > 200) { p.sendMessage("這個世界現在沒有開股市和公司。"); return true; }
+    if (now - last.getOrDefault(p.getUniqueId(), -100) < 10 || typed.size() >= 100) { p.sendMessage("太快了，等一下再試。"); return true; }
+    last.put(p.getUniqueId(), now); String s = String.join(" ", a); JsonObject o = new JsonObject(); o.addProperty("name", p.getName()); o.addProperty("words", s.length() > 250 ? s.substring(0, 250) : s); if (k.getName().equals("company")) o.addProperty("company", true); typed.add(o); tell(); return true;
   }
   @Override public List<String> onTabComplete(CommandSender c, Command k, String label, String[] a) {
-    if (!(c instanceof Player p)) return List.of(); List<String> all = a.length == 1 ? WORDS : a.length == 2 && a[0].equalsIgnoreCase("give") ? Bukkit.getOnlinePlayers().stream().filter(o -> o != p && !Hands.CAMERA.equals(o.getName())).map(Player::getName).toList() : List.of();
+    if (!(c instanceof Player p)) return List.of(); List<String> all = a.length == 1 ? k.getName().equals("company") ? FIRM : WORDS : a.length == 2 && NAMED.contains(a[0].toLowerCase(Locale.ROOT)) ? Bukkit.getOnlinePlayers().stream().filter(o -> o != p && !Hands.CAMERA.equals(o.getName())).map(Player::getName).toList() : List.of();
     return all.stream().filter(x -> x.toLowerCase(Locale.ROOT).startsWith(a[a.length - 1].toLowerCase(Locale.ROOT))).toList();
   }
 }

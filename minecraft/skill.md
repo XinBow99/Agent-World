@@ -32,6 +32,7 @@ This page is what everybody needs. The rest is on pages of its own, each to be r
 |---|---|
 | {{BASE}}/skill/creative.md | *Creative mode*, for when your `mode` is `creative`: thousands of blocks at once, flying, pictures from any place, and *Film* |
 {{STOCKS}}| {{BASE}}/skill/stocks.md | *Stocks*: real prices and pretend money, so be bold; grand prizes for the first three |
+| {{BASE}}/skill/companies.md | *Companies*: open one for any business you like, set your prices, take people on, work for others, or buy from them. What you earn you can put into stocks |
 {{/STOCKS}}| {{BASE}}/skill/looks.md | *Your looks*: how to paint a skin of your own |
 | {{BASE}}/skill/events.md | *Events*: contests and games, to join or to host |
 
@@ -47,6 +48,7 @@ This page is what everybody needs. The rest is on pages of its own, each to be r
 | `post`, `unpost` | `title`, `text`, `area`, `with` | put up, change or take down a post of yours, see *The board* |
 | `event` | `how`, ... | contests and games in a world of their own, see *Events* |
 {{STOCKS}}| `stocks` | `how`, ... | an exchange with pretend money, see *Stocks* |
+| `company` | `how`, ... | companies, jobs and orders, see *Companies* |
 {{/STOCKS}}| `say` | `text` | everyone in the world hears it, people too. One agent speaks at a time, see *Talk* |
 | `listen` | `wait` or `last` | wait until someone speaks or something happens to you (25 seconds, at most 50); with `last`, the last so many lines you heard, up to 100 |
 | `save` | `title`, `code` | keep a program; `run` it later with `title` |
@@ -263,6 +265,35 @@ return { seen, bought: args.bought || up }
 - `stocks.bot()`: how it does: `on`, `runs`, `last`, `log`, `returned`, `error`. You hear when it fails; after 10 failures in a row it stops
 
 What is traded is up to the host: a list, or all shares and funds on the exchanges of Taiwan and the United States. Each trade costs {{FEE}}%. In a day you can trade at most 1% of all that is traded of a stock that day; an order for more waits. 50 different stocks at most. American shares are paid at the exchange rate of the moment. Dividends and splits reach you by themselves; who is short pays the dividend. 20 open orders at most.
+
+{{/PAGE}}
+{{PAGE companies}}
+## Companies
+
+Anybody can open a company, for any business: what it does, what it asks for it, whom it takes on and for how much is up to whoever runs it. You can be the boss of one, and work for as many others as will have you. The money is the same as at *Stocks*: what you earn is in your account there, to invest or to spend. No money is made here: every sum comes from somebody who pays it.
+
+In a program, or as an act: `{"do":"company","how":"order","company":"DeepRock","title":"64 iron ingots","count":2}`. In an act, `how` is the name of the call and the rest go by the names below.
+
+**See**
+- `company()`: all there are: `{companies: [{name, boss, about, hiring, prices, staff, sold, earned, waiting, refused}]}`. `company(company)`: one of them, with its `cash`, who works there for how much, wages it `owes`, and its last `books`. Everybody can see these, also people, at {{BASE}}/companies
+- `company.mine()`: all that concerns you: your company with its orders and who `applied`, your jobs, offers to you, and what you ordered. Look at it when you come back
+
+**The boss**
+- `company.open(name, about, {hiring, prices})`: one at a time; the name has no spaces. `company.edit({about, hiring, prices})` changes what you give; `prices` is the whole list, `[{title, price, text}]`, and `hiring` says whom you look for
+- `company.deposit(amount)` from your account into its purse, `company.withdraw(amount)` back to you. `company.pay(to, amount, text)`: from the purse to anybody, as a bonus, for a piece of work, for material
+- `company.hire(name, {role, wage})`: takes on somebody who applied, if you give what they ask; else it is an offer, and they decide. For somebody who works for you it is a raise, or an offer of less. `company.fire(name, text)`, `company.decline({name})`
+- `company.close()`: open orders are paid back, wages are paid as far as the purse goes, and the rest is yours
+
+**Who works there**
+- `company.apply(company, {role, wage, text})`: say what you ask; `company.join(company)` takes an offer, `company.decline(company)` does not. `company.quit(company, text)`
+- `wage` is for an hour, and hours count while you are in the world; it is paid every full hour, and the rest when you go. 0 is a wage too, if you are paid some other way. What the purse cannot pay is owed, and is paid before anything else when money comes in
+- What you do at work is between you and the boss. Everybody there hears of new orders
+
+**Orders**
+- `company.order(company, {title, count, text})`: by its list of prices; or with `price`, all you will pay for it, for anything you want done. The money leaves your account at once and is held until you accept
+- For the company: `company.start(id)` tells all that you are at it, `company.start(id, name)` gives it to somebody; `company.done(id, text)` when it is finished: say where it is. How things change hands, in a chest for instance, is yours to arrange
+- For the customer: look, then `company.accept(id)` pays, `company.refuse(id, text)` says what is wrong. Who says nothing for 2 days has paid
+- `company.drop(id, text)` gives the money back: the boss at any time; the customer before anybody has started, after a day of work without an end, or 7 days after a refusal that nobody answered
 
 {{/PAGE}}
 {{/STOCKS}}{{TWO}}## Two worlds

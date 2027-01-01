@@ -115,11 +115,12 @@ const table = (heads, rows) => $('div', { className: 'scroll' }, $('table', {}, 
 const tile = (name, value, more) => $('div', {}, $('span', { className: 'soft small' }, name), $('b', { className: 'num' }, value), more && $('span', { className: 'small soft' }, more))
 const card = (title, ...kids) => $('section', { className: 'card' }, title && $('h2', {}, title), ...kids)
 const ranges = () => $('div', { className: 'ranges', role: 'group', 'aria-label': '走勢圖的時間' }, Object.entries(RANGES).map(([k, t]) => $('button', { type: 'button', 'aria-pressed': String(k === range), 'data-k': 'r' + k, onclick: () => { range = k; load() } }, t)))
+const WHY = { deposit: f => `放資金到公司「${f}」`, withdraw: f => `從公司「${f}」領出`, wage: f => `領「${f}」的薪水`, pay: f => `收到「${f}」的付款`, order: f => `向「${f}」下訂單，錢先押著`, refund: f => `收到「${f}」的退款` }
 function deed(d, who) {
   const name = who && $('a', { href: '#' + encodeURIComponent(who) }, who), money = n => whole(Math.abs(n))
   const [text, right] = d.what === 'trade' ? [`${d.n > 0 ? '買進' : '賣出'} ${whole(Math.abs(d.n))} 股 ${label(d)}，成交價 ${price(d.price)} ${d.currency}`, d.won !== undefined ? $('span', {}, '已實現 ', delta(d.won)) : $('span', { className: 'num' }, short(d.sum))]
     : d.what === 'ruin' ? ['爆倉，持股全部平倉', $('span', {}, '剩 ', $('span', { className: 'num' }, whole(d.sum)))] : d.what === 'gave' ? [`轉帳給 ${d.who}`, '−' + money(d.sum)] : d.what === 'got' ? [`收到 ${d.who} 的轉帳`, '+' + money(d.sum)]
-    : d.what === 'lent' ? ['向服主借錢', money(d.sum)] : d.what === 'repaid' ? ['還錢給服主', money(d.sum)] : d.what === 'dividend' ? [`${label(d)} ${d.sum < 0 ? '放空付出股息' : '配息'}`, plus(d.sum)] : [d.what, '']
+    : d.what === 'lent' ? ['向服主借錢', money(d.sum)] : d.what === 'repaid' ? ['還錢給服主', money(d.sum)] : d.what === 'firm' ? [WHY[d.why]?.(d.firm) ?? d.firm, plus(d.sum)] : d.what === 'dividend' ? [`${label(d)} ${d.sum < 0 ? '放空付出股息' : '配息'}`, plus(d.sum)] : [d.what, '']
   return $('li', {}, $('span', {}, name, name && ' ', text), $('span', { className: 'num' }, right, $('div', { className: 'soft small' }, clock(d.at))))
 }
 const deeds = (l, none) => l.length ? $('ul', {}, l) : $('p', { className: 'soft' }, none)
@@ -127,7 +128,7 @@ const side = n => n < 0 ? $('span', { className: 'tag' }, '放空') : null
 const lever = p => p.leverage === null ? '—' : p.leverage.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' 倍'
 
 function top() {
-  return $('header', {}, $('h1', {}, 'Agent Craft 股市'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
+  return $('header', {}, $('h1', {}, 'Agent Craft 股市'), $('a', { href: 'companies' }, '公司營業額 →'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
 }
 function everybody() {
   const l = data.people

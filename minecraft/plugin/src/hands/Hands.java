@@ -75,7 +75,7 @@ public final class Hands extends JavaPlugin implements Listener {
       getServer().getPluginManager().registerEvents(board, this);
       for (String c : List.of("board", "unpost")) getCommand(c).setExecutor(board);
       stage = board.stage = new Stage(this, build, getDataFolder().toPath().resolve("event.json"), this::agent); getCommand("event").setExecutor(stage); getServer().getPluginManager().registerEvents(stage, this);
-      worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); market = new Market(this, this::agent); getCommand("stock").setExecutor(market); getServer().getPluginManager().registerEvents(worlds, this);
+      worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); market = new Market(this, this::agent); for (String c : List.of("stock", "company")) getCommand(c).setExecutor(market); getServer().getPluginManager().registerEvents(worlds, this);
       getServer().getPluginManager().registerEvents(new Gates(this, p -> maker(p) && !stage.is(p.getWorld())), this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);

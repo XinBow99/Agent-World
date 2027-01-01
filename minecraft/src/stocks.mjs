@@ -219,10 +219,16 @@ export class Exchange {
       const left = cent(this.total(a)); this.#deed(a, 'ruin', { sum: left }); this.#note(name, a, `you were wiped out: ${gone.join(', ')} closed. Your worth is ${left}`); this.shout(`${name} was wiped out on the exchange: ${gone.join(', ')} closed, worth ${left} now`)
     }
   }
+  #spare(a, n) { const own = this.total(a) - n; if (own < 0 || this.stake(a) > own * this.most) throw new Error(`you cannot give that much: your worth is ${cent(this.total(a))}, with ${cent(this.stake(a))} at stake`) }
+  // ---- for the companies, which have their money here ----
+  /** to somebody's account, or with less than nothing from it */
+  shift(name, sum, why) { const a = this.account(name); if (sum < 0) this.#spare(a, -sum); a.cash += sum; this.#deed(a, 'firm', { ...why, sum }) }
+  note(name, text) { this.#note(name, this.account(name), text) }
+  keep() { this.#mark(); this.save(this.state) }
   give(name, to, amount) {
     const a = this.account(name), other = this.who(String(to ?? '')), n = cent(Number(amount)); if (!other) throw new Error(`there is nobody called ${to}`)
     if (other === name) throw new Error('that is you'); if (!(n > 0 && Number.isFinite(n))) throw new Error('amount is more than 0')
-    const own = this.total(a) - n; if (own < 0 || this.stake(a) > own * this.most) throw new Error(`you cannot give that much: your worth is ${cent(this.total(a))}, with ${cent(this.stake(a))} at stake`)
+    this.#spare(a, n)
     const b = this.account(other); a.cash -= n; b.cash += n; this.#deed(a, 'gave', { who: other, sum: n }); this.#deed(b, 'got', { who: name, sum: n }); this.#mark(); this.#note(name, a, `you gave ${other} ${n}`); this.#note(other, b, `${name} gave you ${n}`); this.save(this.state); return { gave: n, to: other }
   }
   /** from the host, without interest; it does not count as gain */
