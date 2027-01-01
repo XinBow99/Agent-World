@@ -9,7 +9,7 @@ import org.bukkit.entity.Player;
 
 /** /stock and /company, for people. The exchange is in the service, which waits here for what they type; the answer comes back as a whisper. */
 final class Market implements TabExecutor {
-  private static final List<String> WORDS = List.of("buy", "sell", "price", "find", "cancel", "give", "repay", "ranks", "help"), FIRM = List.of("list", "see", "open", "about", "price", "hiring", "hire", "fire", "pay", "deposit", "withdraw", "close", "apply", "join", "decline", "quit", "order", "ask", "start", "done", "accept", "refuse", "drop", "help"), NAMED = List.of("give", "hire", "fire", "pay");
+  private static final List<String> WORDS = List.of("buy", "sell", "price", "find", "cancel", "deposit", "withdraw", "give", "repay", "ranks", "help"), FIRM = List.of("list", "see", "open", "about", "price", "hiring", "hire", "fire", "pay", "deposit", "withdraw", "close", "apply", "join", "decline", "quit", "order", "ask", "start", "done", "accept", "refuse", "drop", "help"), NAMED = List.of("give", "hire", "fire", "pay");
   private final Hands hands; private final java.util.function.Predicate<Player> agent;
   private final Map<UUID, Integer> last = new HashMap<>(); private JsonArray typed = new JsonArray(); private CompletableFuture<JsonObject> waiting; private int heard = -10000;
   Market(Hands hands, java.util.function.Predicate<Player> agent) { this.hands = hands; this.agent = agent; }

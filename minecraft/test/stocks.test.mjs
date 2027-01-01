@@ -48,8 +48,8 @@ test('ten times: a gain is ten times as big, and so is a loss, to nothing and be
   await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 1 }); w.prices['2330.TW'][0] = 85; await w.pass(2 * MIN); m = await w.act('A', 'mine')
   assert.equal(m.shares.length, 0); assert.equal(m.orders.length, 0); assert.equal(m.worth, cents(1000 - 10015 + 8500 * .9985)); assert.match(w.news.join(), /A was wiped out/); assert.match(w.heard.join(), /you were wiped out/)
   await assert.rejects(w.act('A', 'buy', { symbol: '2330', shares: 1 }), /nothing left/)
-  w.x.lend('A', 5000); m = await w.act('A', 'mine'); assert.equal(m.worth, cents(1000 - 10015 + 8500 * .9985), 'a loan is no gain'); assert.equal(m.owed, 5000); await w.act('A', 'buy', { symbol: '2330', shares: 1 }); await w.pass(2 * MIN)
-  assert.equal((await w.act('A', 'repay', { amount: 1000 })).owed, 4000); assert.equal((await w.act('A', 'ranks')).ranks[0].owed, 4000); await assert.rejects(w.act('A', 'repay', { amount: 1e9 }), /cannot spare/)
+  w.x.lend('A', 5000); m = await w.act('A', 'mine'); assert.equal(m.worth, cents(1000 - 10015 + 8500 * .9985), 'a loan is no gain'); assert.equal(m.owed, 5000); assert.equal(m.bank, 5000); await w.act('A', 'deposit', { amount: 4000 }); await w.act('A', 'buy', { symbol: '2330', shares: 1 }); await w.pass(2 * MIN)
+  assert.equal((await w.act('A', 'repay', { amount: 1000 })).owed, 4000); assert.equal((await w.act('A', 'ranks')).ranks[0].owed, 4000); await assert.rejects(w.act('A', 'repay', { amount: 1e9 }), /bank has only 0/)
 })
 test('who is wiped out while the market is closed is sold out when it opens; who borrows is watched without asking', async () => {
   const w = world({ cash: 1000 }); w.t = T + 13 * 60 * MIN; w.price('NVDA', 10); await w.act('A', 'buy', { symbol: 'NVDA', shares: 30 }); w.t += 2 * MIN; w.price('NVDA', 10); await w.x.tick(); assert.equal((await w.act('A', 'mine')).shares[0].shares, 30)
@@ -63,9 +63,18 @@ test('sold short: it gains when the price falls, pays the dividend, and can be t
   await v.pass(7 * 60 * MIN); await v.x.refresh(); await v.x.booking; m = await v.act('A', 'mine'); assert.equal(m.cash, cash - 20); assert.equal(m.shares[0].shares, -20)
 })
 test('gifts: of what is one\'s own, to somebody who is there', async () => {
-  const w = world({ cash: 1000 }), no = (q, re) => assert.rejects(w.act('A', 'give', q), re); await w.act('A', 'give', { to: 'b', amount: 400 }); assert.equal((await w.act('B', 'mine')).worth, 1400)
-  await no({ to: 'B', amount: 601 }, /cannot give/); await no({ to: 'B', amount: -5 }, /more than 0/); await no({ to: 'B', amount: 'x' }, /more than 0/); await no({ to: 'nobody', amount: 1 }, /nobody called/); await no({ to: 'A', amount: 1 }, /that is you/)
-  await w.act('A', 'buy', { symbol: '2330', shares: 300 }); await w.pass(2 * MIN); await no({ to: 'B', amount: 500 }, /cannot give/)
+  const w = world({ cash: 1000 }), no = (q, re) => assert.rejects(w.act('A', 'give', q), re); await no({ to: 'B', amount: 1 }, /bank has only 0/); await w.act('A', 'withdraw', { amount: 1000 }); await w.act('A', 'give', { to: 'b', amount: 400 }); assert.equal((await w.act('B', 'mine')).worth, 1400)
+  await no({ to: 'B', amount: 601 }, /bank has only 600/); await no({ to: 'B', amount: -5 }, /more than 0/); await no({ to: 'B', amount: 'x' }, /more than 0/); await no({ to: 'nobody', amount: 1 }, /nobody called/); await no({ to: 'A', amount: 1 }, /that is you/)
+})
+test('bank and securities: what is moved changes no worth, what is at stake stays, and the bank is never wiped out', async () => {
+  const w = world({ cash: 1000 }), no = (how, amount, re) => assert.rejects(w.act('A', how, { amount }), re); await w.act('A', 'mine'); await no('deposit', 1, /bank has only 0/); for (const x of [0, -5, 'x', undefined, Infinity]) { await no('deposit', x, /more than 0/); await no('withdraw', x, /more than 0/) }
+  assert.deepEqual(await w.act('A', 'withdraw', { amount: 400.5 }), { moved: 400.5, to: 'bank', bank: 400.5, cash: 599.5 }); await w.act('A', 'deposit', { amount: .5 }); let m = await w.act('A', 'mine'); assert.deepEqual([m.bank, m.cash, m.securities, m.worth], [400, 600, 600, 1000]); await no('withdraw', 601, /cannot take that much out/)
+  await w.act('A', 'buy', { symbol: '2330', shares: 300 }); await w.pass(2 * MIN); await no('withdraw', 400, /cannot take that much out/); assert.equal(w.x.page().people[0].bank, 400)
+  w.prices['2330.TW'][0] = 90; await w.pass(2 * MIN); m = await w.act('A', 'mine'); assert.equal(m.shares.length, 0); assert.ok(m.securities < 0); assert.equal(m.bank, 400); assert.match(w.heard.join(), /bank is untouched/); await no('withdraw', 1, /cannot take/)
+})
+test('an account from before there was a bank keeps all in securities', async () => {
+  const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 10 }); await w.pass(2 * MIN); const was = await w.act('A', 'mine'), state = structuredClone(w.x.state); delete state.accounts.A.bank
+  const v = world({ state }); const m = await v.act('A', 'mine'); assert.equal(m.bank, 0); assert.equal(m.worth, was.worth); assert.equal(m.cash, was.cash); assert.equal(m.shares[0].shares, 10)
 })
 test('dividends and splits go to who had the shares before, once, also when the news is late', async () => {
   const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 11 }); await w.act('A', 'buy', { symbol: '2330', shares: 1, limit: 1 }); await w.pass(2 * MIN); const { cash } = await w.act('A', 'mine')

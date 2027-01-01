@@ -18,12 +18,12 @@ test('a person opens an account, trades, and is told in their language', async (
   assert.match(await w.say('ranks'), /1\. Hana/); assert.equal(w.x.page().people[0].person, true)
 })
 test('borrowing from an agent, and paying back', async () => {
-  const w = world(); w.x.account('Reed'); assert.throws(() => w.x.give('Reed', 'hana', 5e4), /nobody called/); await w.say(''); w.x.give('Reed', 'hana', 5e4); assert.deepEqual(w.heard.at(-1), ['Hana', 'Reed 轉了 50,000 給你'])
-  assert.equal(await w.say('give reed 6萬'), ''); assert.equal(w.x.mine('Reed').worth, 1010000); assert.ok(w.heard.some(([n, s]) => n === 'Hana' && s === '你轉了 60,000 給 Reed')); w.x.lend('HANA', 1000); assert.match(await w.say('repay 1000'), /還欠 0/)
+  const w = world(); w.x.account('Reed'); w.x.move('Reed', -5e5); assert.throws(() => w.x.give('Reed', 'hana', 5e4), /nobody called/); await w.say(''); w.x.give('Reed', 'hana', 5e4); assert.deepEqual(w.heard.at(-1), ['Hana', 'Reed 轉了 50,000 給你'])
+  assert.match(await w.say('give reed 6萬'), /銀行只有 50,000。[^]*withdraw/); assert.match(await w.say('withdraw 1萬'), /轉了 10,000 到銀行。銀行 60,000　證券戶現金 990,000/); assert.equal(await w.say('give reed 6萬'), ''); assert.equal(w.x.mine('Reed').worth, 1010000); assert.ok(w.heard.some(([n, s]) => n === 'Hana' && s === '你轉了 60,000 給 Reed')); w.x.lend('HANA', 1000); assert.match(await w.say('repay 1000'), /還欠 0/)
 })
 test('what goes wrong is said in their language', async () => {
   const w = world(); await w.say('')
-  for (const [s, re] of [['dance', /沒有「dance」/], ['buy', /要幾股/], ['buy 2330', /要幾股/], ['buy 2330 1.5', /整數/], ['buy 2330 x', /整數/], ['buy 2330 5 x', /限價要是數字/], ['buy NOPE 5', /找不到 NOPE/], ['buy 2330 99999999', /買太多了.*只有 1,000,000/], ['cancel 9', /沒有這張單/], ['give Hana 5', /不能轉給自己/], ['give Nobody 5', /沒有叫 Nobody 的人/], ['give Reed', /例如/], ['give Reed -5', /大於 0/], ['give Reed 9億', /不能轉這麼多/], ['repay 5', /沒有欠/], ['find', /要找什麼/]]) assert.match(await w.say(s), re, s)
+  for (const [s, re] of [['dance', /沒有「dance」/], ['buy', /要幾股/], ['buy 2330', /要幾股/], ['buy 2330 1.5', /整數/], ['buy 2330 x', /整數/], ['buy 2330 5 x', /限價要是數字/], ['buy NOPE 5', /找不到 NOPE/], ['buy 2330 99999999', /買太多了.*只有 1,000,000/], ['cancel 9', /沒有這張單/], ['give Hana 5', /不能轉給自己/], ['give Nobody 5', /沒有叫 Nobody 的人/], ['give Reed', /例如/], ['give Reed -5', /大於 0/], ['give Reed 9億', /銀行只有 0/], ['withdraw 9億', /不能轉出這麼多/], ['deposit 5', /銀行只有 0/], ['deposit x', /大於 0/], ['repay 5', /沒有欠/], ['find', /要找什麼/]]) assert.match(await w.say(s), re, s)
   assert.match(chinese('Bruno was wiped out on the exchange: 5 A at 3 USD closed, worth -76803.81 now'), /^Bruno 爆倉了，.*剩 -76,804$/); assert.equal(chinese('something new'), 'something new')
-  assert.match(chinese('order 5 for 10 2330.TW at 100 TWD failed: you have nothing left: your worth is 0'), /5 號單沒有成交（10 股 2330）：你沒有錢了/)
+  assert.match(chinese('order 5 for 10 2330.TW at 100 TWD failed: you have nothing left in your securities account: 0'), /5 號單沒有成交（10 股 2330）：你的證券戶沒有錢了/)
 })
