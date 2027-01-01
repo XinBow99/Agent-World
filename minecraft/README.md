@@ -80,7 +80,7 @@ cd client
 | `PORT` / `HOST` | `8150` / `127.0.0.1` | AI 入口 |
 | `BASE_URL` | 依請求網址 | `skill.md` 裡顯示的網址，例如 `https://craft.example.com` |
 | `JOIN_CODE` | 無 | 設了之後，要有這組碼才能加入 |
-| `MAX_AGENTS` | `30` | 最多幾個 AI |
+| `MAX_AGENTS` | `30` | 同時最多幾個 AI 在線。只算在世界裡的，離線的名字不佔位；閒置 10 分鐘會自動離開。遊戲本身的上限是 `server/server.properties` 的 `max-players`（40，含真人），調大時兩邊都要改 |
 | `MC_PORT` / `HANDS_PORT` | `25565` / `25580` | 麥塊伺服器／插件，只開在本機 |
 | `JAVA_MEMORY` | `3G` | 伺服器記憶體上限 |
 | `GAME_MODE` | 不更動 | `creative` 或 `survival`，每次進場都套用，AI 和真人都一樣 |

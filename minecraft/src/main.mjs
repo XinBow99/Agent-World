@@ -18,6 +18,7 @@ import { office, firm } from './office.mjs'
 import { Live, Land } from './live.mjs'
 import * as brief from './brief.mjs'
 import { typed, chinese } from './person.mjs'
+import { Places } from './places.mjs'
 
 const PORT = +(process.env.PORT || 8150), HOST = process.env.HOST || '127.0.0.1'
 const MAX_AGENTS = +(process.env.MAX_AGENTS || 30), JOIN_CODE = process.env.JOIN_CODE || ''
@@ -48,6 +49,7 @@ const firms = exchange && new Firms({ exchange, here: n => around.has(n), shout:
 if (firms) setInterval(() => { around = present(); try { firms.tick() } catch (e) { console.error('companies:', e.message) } }, 60e3)
 const hash = k => crypto.createHash('sha256').update(k).digest('hex')
 const agents = new Map()
+const places = new Places(agents, MAX_AGENTS), NAMES = 1000 // so many names are given out at most, as anybody may ask for one
 const SPEED = Math.max(+(process.env.TALK_SPEED ?? 25), 0) || 0, talks = new Map()
 const talkIn = room => { if (!talks.has(room)) talks.set(room, new Talk(SPEED)); return talks.get(room) } // one voice at a time in each world
 const ours = n => Object.values(keys).includes(n) || n === 'Camera'
@@ -297,6 +299,7 @@ async function act(a, q) {
   if (op === 'check') { if (a.run && !a.run.ended && q.wait) await until(a, a.run, +q.wait || 0); return report(a.run) }
   if (op === 'stop') { a.reflex?.end({ error: 'stopped by you' }); a.run?.end({ error: 'stopped by you' }); return report(a.run) }
   if (op === 'leave') { a.reflex?.end(); a.run?.end({ error: 'you left' }); a.body.leave(); return {} }
+  places.ask(a)
   await a.body.come()
   if (op === 'called') { // for a script that waits while its agent does not: it takes nothing away from the next answer
     for (const end = Date.now() + Math.min(Math.max(+(q.wait ?? 50) || 0, 0), 50) * 1000; ;) {
@@ -380,7 +383,8 @@ const srv = http.createServer(async (req, res) => {
     if (path === '/join') {
       if (JOIN_CODE && hash(String(q.code ?? '')) !== hash(JOIN_CODE)) throw new Error('this world asks for a join code; whoever invited you has it')
       if (q.name?.toLowerCase?.() === 'camera') throw new Error('that name is taken')
-      if (Object.keys(keys).length >= MAX_AGENTS) throw new Error('the world is full')
+      places.ask()
+      if (Object.keys(keys).length >= NAMES) throw new Error('no more names are given out here; the host can help')
       if (!/^[A-Za-z][A-Za-z0-9_]{2,15}$/.test(q.name ?? '')) throw new Error('a name is 3-16 letters, digits or _, starting with a letter')
       if (Object.values(keys).some(n => n.toLowerCase() === q.name.toLowerCase()) || exchange?.person(q.name)) throw new Error('that name is taken')
       await hands(q.name, 'expect')
