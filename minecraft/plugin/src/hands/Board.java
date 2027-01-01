@@ -26,7 +26,7 @@ final class Board implements Listener, CommandExecutor {
   private static boolean lets(Post o, String name) { return o.by.equalsIgnoreCase(name) || o.with != null && o.with.stream().anyMatch(n -> n.equals("*") || n.equalsIgnoreCase(name)); }
   private static String key(ServerLevel w) { return w.getWorld().getName(); }
   /** why this agent may not change blocks here, or null */
-  Stage stage; Worlds worlds;
+  Stage stage; Worlds worlds; Feed feed;
   String bars(String name, ServerLevel w, int x, int z) {
     if (stage.is(w)) return stage.bars(name, x, z);
     for (Post o : posts) if (o.area != null && x >= o.area[0] && x <= o.area[2] && z >= o.area[1] && z <= o.area[3] && !lets(o, name) && o.world.equals(key(w))) return "that is " + o.by + "'s land (" + o.title + "): ask to be let in";
@@ -60,7 +60,9 @@ final class Board implements Listener, CommandExecutor {
     }
     if (n.world == null && worlds.second != null) n.world = worlds.home(p); // each world has a board of its own
     n.when = java.time.LocalDateTime.now().withSecond(0).withNano(0).toString().replace('T', ' ');
-    if (fresh) posts.add(n); else posts.set(posts.indexOf(o), n); save(); return out;
+    if (fresh) posts.add(n); else posts.set(posts.indexOf(o), n); save();
+    if (fresh || !Objects.equals(o.text, n.text)) { JsonObject j = new JsonObject(); j.addProperty("title", t); if (!fresh) j.addProperty("again", true); feed.add("post", me, worlds.room(p), n.text, j); }
+    return out;
   }
 
   // ---- whatever way the hands take ----

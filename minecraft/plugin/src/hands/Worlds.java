@@ -127,7 +127,7 @@ final class Worlds implements Listener, TabExecutor {
       Location there = stand(p, l);
       p.closeInventory(); p.eject(); p.releaseLeftShoulderEntity(); p.releaseRightShoulderEntity(); Location from = p.getLocation(); String out = room(p);
       if (!p.teleport(there)) throw new No("the world does not let you go there"); swap(p, to, from);
-      hands.getLogger().info(p.getName() + " goes from " + was + " to " + to); Component en = Component.text(p.getName() + " went to the " + to + " world"), zh = Component.text(p.getName() + (to.equals(CREATIVE) ? " 去了創造世界" : " 去了生存世界")); for (String r : List.of(out, to)) for (Player o : in(r)) if (o != p && !Hands.CAMERA.equals(o.getName())) o.sendMessage(agent.test(o) ? en : zh);
+      hands.getLogger().info(p.getName() + " goes from " + was + " to " + to); hands.feed.add("go", p.getName(), to, null, null); Component en = Component.text(p.getName() + " went to the " + to + " world"), zh = Component.text(p.getName() + (to.equals(CREATIVE) ? " 去了創造世界" : " 去了生存世界")); for (String r : List.of(out, to)) for (Player o : in(r)) if (o != p && !Hands.CAMERA.equals(o.getName())) o.sendMessage(agent.test(o) ? en : zh);
       JsonObject r = new JsonObject(); r.addProperty("where", to); r.addProperty("x", there.getX()); r.addProperty("y", there.getY()); r.addProperty("z", there.getZ()); f.complete(r);
     } catch (Throwable t) { f.completeExceptionally(t); } });
   }

@@ -15,6 +15,7 @@ import { Exchange } from './stocks.mjs'
 import { Bots } from './bots.mjs'
 import { Firms } from './firms.mjs'
 import { office, firm } from './office.mjs'
+import { Live, Land } from './live.mjs'
 import * as brief from './brief.mjs'
 import { typed, chinese } from './person.mjs'
 
@@ -40,6 +41,8 @@ const bots = exchange && new Bots({ exchange, state: load('bots.json', {}), save
 if (exchange) { setInterval(() => exchange.tick(), 15e3); setInterval(() => bots.tick().catch(e => console.error('bots:', e.message)), 60e3) }
 /** who is in either world now: agents, and the people they see */
 const present = () => { const all = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { all.add(a.name); for (const n of Object.keys(a.body.bot.players ?? {})) all.add(n) } return all }
+const live = process.env.LIVE === '0' ? null : new Live({ state: load('live.json', null), save: s => save('live.json', s) }) // what /live shows; LIVE=0 for a server that wants no such page, LIVE=chat for one without the map of who is where
+const land = live && process.env.LIVE !== 'chat' ? new Land({ state: load('land.json', null), of: `${process.env.WORLD || 'world'}+${process.env.CREATIVE_WORLD || ''}`, save: s => save('land.json', s) }) : null
 let around = new Set() // as of the last minute
 const firms = exchange && new Firms({ exchange, here: n => around.has(n), shout: news => tellAll(news) }) // what they have is saved with the exchange
 if (firms) setInterval(() => { around = present(); try { firms.tick() } catch (e) { console.error('companies:', e.message) } }, 60e3)
@@ -96,6 +99,7 @@ const reflexOf = a => Object.hasOwn(reflexes, a.name) ? reflexes[a.name] : null
 const alive = r => r && !r.ended
 /** news of the exchange, for agents and people in both worlds */
 function tellAll(news) {
+  live?.add({ kind: 'money', text: firm(news) || chinese(news) })
   const there = new Set(); for (const a of agents.values()) if (a.body.bot?.ready) { a.body.hear(`(${news})`); for (const n of Object.keys(a.body.bot.players ?? {})) if (!ours(n)) there.add(n) }
   for (const n of there) toPerson(n, news)
 }
@@ -111,6 +115,10 @@ async function counter() {
   }
 }
 if (exchange) counter()
+/** open chat and what happens in the worlds, for the page: the plugin holds the question until there is something */
+async function listen() { for (;;) try { live.take(await hands('service', 'news')) } catch { live.here = []; await sleep(2000) } }
+if (live) { listen(); setInterval(() => live.keep(), 10e3); process.on('exit', () => live.keep()) }
+if (land) { setInterval(() => { if (live.here.length) hands('service', 'land').then(l => land.take(l)).catch(() => {}) }, 15e3); setInterval(() => land.keep(), 60e3); process.on('exit', () => land.keep()) }
 /** what the host types at the console and Minecraft knows nothing of: true if it was for us */
 export function host(line) {
   const m = /^\s*lend(?:\s+(\S+)\s+(\S+))?\s*$/.exec(line); if (!m || !exchange) return false
@@ -166,6 +174,7 @@ async function uniform() {
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
+  live?.did(a.name, op)
   if (op === 'company') { if (!firms) throw new Error('there are no companies in this world'); return firms.act(a.name, q) }
   if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); if (q.how === 'bot') { const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code; if (q.title && code === undefined) throw new Error('no such program'); return bots.set(a.name, { ...q, code }) } return exchange.act(a.name, q) }
   if (op === 'police' && q.how) { // they are locked up all the same if their clothes cannot be had
@@ -349,6 +358,16 @@ const srv = http.createServer(async (req, res) => {
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
     if (req.method === 'GET' && ['/stocks', '/wealth'].includes(path) && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
+    if (req.method === 'GET' && path === '/live' && live) return send(200, fs.readFileSync(new URL('../web/live.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8')
+    if (req.method === 'GET' && path === '/live.json' && live) {
+      const q = new URL(req.url, 'http://x').searchParams, n = k => /^\d{1,12}$/.test(q.get(k) ?? '') ? +q.get(k) : undefined
+      const at = who => { const a = agents.get(who), r = a && [a.reflex, a.run].find(alive); return r ? r.now?.op ?? 'think' : undefined }
+      res.setHeader('Cache-Control', 'no-store'); return send(200, { ...live.page({ after: n('after'), before: n('before') }, at, !!land), stocks: !!exchange, map: !!land, two: !!process.env.CREATIVE_WORLD })
+    }
+    if (req.method === 'GET' && path === '/live/land.json' && land) {
+      const q = new URL(req.url, 'http://x').searchParams, body = zlib.gzipSync(JSON.stringify(land.page(q.get('world') ?? '', +q.get('after') || 0))), zip = /gzip/.test(req.headers['accept-encoding'] ?? '')
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...(zip ? { 'Content-Encoding': 'gzip' } : {}) }); return res.end(zip ? body : zlib.gunzipSync(body))
+    }
     if (req.method === 'GET' && path === '/companies' && firms) return send(200, fs.readFileSync(new URL('../web/companies.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8')
     if (req.method === 'GET' && path === '/companies.json' && firms) return send(200, firms.page())
     if (req.method === 'GET' && path === '/stocks.json' && exchange) { // what that page shows, made anew every few seconds at most

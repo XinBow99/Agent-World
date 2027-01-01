@@ -131,7 +131,7 @@ const lever = p => p.leverage === null ? '—' : p.leverage.toLocaleString('en-U
 
 const WEALTH = /\/wealth$/.test(location.pathname), TRADES = ['trade', 'ruin', 'dividend']
 const own = p => p.worth + (p.firm?.cash ?? 0), other = p => p.aside + (p.firm?.cash ?? 0), since = p => p.way.at(-1)[1] - p.way[0][1] // what is their own in all; what came by other ways than trading
-const nav = at => $('nav', { 'aria-label': '頁面' }, [['stocks', '炒股'], ['wealth', '總資產'], ['companies', '公司']].map(([h, t]) => $('a', { href: h, 'aria-current': h === at ? 'page' : undefined }, t)))
+const nav = at => $('nav', { 'aria-label': '頁面' }, [['stocks', '炒股'], ['wealth', '總資產'], ['companies', '公司'], ['live', '轉播']].map(([h, t]) => $('a', { href: h, 'aria-current': h === at ? 'page' : undefined }, t)))
 function top() {
   return $('header', {}, $('h1', {}, 'Agent Craft ' + (WEALTH ? '總資產' : '股市')), nav(WEALTH ? 'wealth' : 'stocks'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
 }

@@ -96,7 +96,7 @@ final class Jail implements Listener, CommandExecutor {
     }
     s.held.remove(key(h.name)); save(); hands.getLogger().info(h.name + " is free: " + how); all(h.name + " is out of jail", "【警察】" + h.name + " 出獄了", h.name);
   }
-  private void all(String en, String zh, String but) { for (Player o : Bukkit.getOnlinePlayers()) if (!o.getName().equalsIgnoreCase(but) && !Hands.CAMERA.equals(o.getName())) o.sendMessage(agent.test(o.getName()) ? "(" + en + ")" : zh); }
+  private void all(String en, String zh, String but) { hands.feed.add("police", null, null, zh.replace("【警察】", ""), null); for (Player o : Bukkit.getOnlinePlayers()) if (!o.getName().equalsIgnoreCase(but) && !Hands.CAMERA.equals(o.getName())) o.sendMessage(agent.test(o.getName()) ? "(" + en + ")" : zh); }
   private void guard() {
     for (Held h : List.copyOf(s.held.values())) try {
       Player p = Bukkit.getPlayerExact(h.name); if (p == null || !p.isOnline() || p.getTicksLived() < 20) continue;

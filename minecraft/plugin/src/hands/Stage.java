@@ -157,7 +157,7 @@ final class Stage implements Listener, TabExecutor {
     Event e = s.now; all("the event is over, you go home", "活動結束，送大家回去"); unbar(); List<Player> l = all(); s.now = null;
     if (!e.plots.isEmpty()) { for (Plot k : e.plots) { k.named = true; k.shut = false; } e.ends = 0; e.told.clear(); e.sealed.clear(); s.past.add(e); if (s.past.size() > 200) s.past.removeFirst(); }
     save(); for (Player p : l) home(p).exceptionally(x -> { hands.getLogger().warning(p.getName() + " is still in the event world and goes home when they next come in: " + x.getMessage()); return false; });
-    hands.getLogger().info("event over: " + e.title + ", no. " + e.row);
+    hands.getLogger().info("event over: " + e.title + ", no. " + e.row); hands.feed.add("event", null, null, "活動「" + e.title + "」結束了", null);
   }
 
   // ---- what can be done; who is null for the console ----
@@ -175,7 +175,7 @@ final class Stage implements Listener, TabExecutor {
       case "state" -> f.complete(state(me));
       case "host" -> {
         if (s.now != null) throw new No("an event is on already: " + s.now.title + ", held by " + s.now.host); String title = text(q, "title", 40, true), text = text(q, "text", 1000, false); world();
-        Event e = new Event(); e.host = me; e.title = title; e.text = text; e.row = ++s.rows; e.began = e.seen = System.currentTimeMillis(); s.now = e; save(); hands.getLogger().info(me + " opens an event: " + title);
+        Event e = new Event(); e.host = me; e.title = title; e.text = text; e.row = ++s.rows; e.began = e.seen = System.currentTimeMillis(); s.now = e; save(); hands.getLogger().info(me + " opens an event: " + title); hands.feed.add("event", null, null, me + " 開了活動「" + title + "」" + (text == null ? "" : "：" + text), null);
         boolean take = p == null || !agent.test(p); CompletableFuture<Boolean> first = p == null ? CompletableFuture.completedFuture(true) : enter(p); // people bring everyone along; agents invite
         for (Player o2 : Bukkit.getOnlinePlayers()) if (o2 != p && !Hands.CAMERA.equals(o2.getName())) { if (take && !o2.isDead()) enter(o2).thenAccept(k -> say(o2, me + " has taken everyone to an event: " + title + ". You are in a flat world of its own now, your things wait at home. event() tells more, event.exit() brings you back", me + " 帶大家來參加活動「" + title + "」。你的東西都留在原地等你，輸入 /event leave 可以先回去")); else invite(o2); }
         pass(first, f, o);

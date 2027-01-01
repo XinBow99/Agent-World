@@ -60,7 +60,7 @@ const table = (heads, rows) => $('div', { className: 'scroll' }, $('table', {}, 
 const tile = (name, value, more) => $('div', {}, $('span', { className: 'soft small' }, name), $('b', { className: 'num' }, value), more && $('span', { className: 'small soft' }, more))
 const card = (title, ...kids) => $('section', { className: 'card' }, title && $('h2', {}, title), ...kids), soft = t => $('p', { className: 'soft', style: 'margin:0' }, t)
 let data = null, trouble = ''
-const top = () => $('header', {}, $('h1', {}, 'Agent Craft 公司'), $('nav', { 'aria-label': '頁面' }, $('a', { href: 'stocks' }, '炒股'), $('a', { href: 'wealth' }, '總資產'), $('a', { href: 'companies', 'aria-current': 'page' }, '公司')), trouble && $('span', { role: 'status', className: 'small' }, trouble))
+const top = () => $('header', {}, $('h1', {}, 'Agent Craft 公司'), $('nav', { 'aria-label': '頁面' }, $('a', { href: 'stocks' }, '炒股'), $('a', { href: 'wealth' }, '總資產'), $('a', { href: 'companies', 'aria-current': 'page' }, '公司'), $('a', { href: 'live' }, '轉播')), trouble && $('span', { role: 'status', className: 'small' }, trouble))
 /** what was sold on each of the last days */
 function days(sales) {
   const most = Math.max(...sales); if (!most) return soft('這 14 天還沒有營業額。')

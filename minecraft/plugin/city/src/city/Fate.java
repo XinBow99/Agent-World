@@ -47,6 +47,8 @@ final class Fate {
   private void set(NamespacedKey k, int t) { w.getPersistentDataContainer().set(k, PersistentDataType.INTEGER, t); }
   private boolean due(NamespacedKey k, int every) { int t = left(k) - 10; set(k, t > 0 ? t : (int) (every * 1200 * (2 + d.nextDouble() * 2) / 3)); return t <= 0; }
   private void tell(Function<Player, String> what) { for (Player p : w.getPlayers()) { String s = what.apply(p); if (s != null) p.sendMessage(Component.text("(" + s + ")")); } }
+  /** and once for whoever keeps a record of what a whole world is told */
+  private void note(String zh) { Set<org.bukkit.command.CommandSender> all = new HashSet<>(w.getPlayers()); if (!all.isEmpty()) new org.bukkit.event.server.BroadcastMessageEvent(false, Component.text(zh), all).callEvent(); }
   private void sound(Sound s, float volume, float pitch) { for (Player p : w.getPlayers()) p.playSound(p.getLocation(), s, SoundCategory.WEATHER, volume, pitch); }
   /** is there nothing over this head? */
   private static boolean open(LivingEntity p) { Location l = p.getEyeLocation(); return l.getWorld().getHighestBlockYAt(l.getBlockX(), l.getBlockZ(), HeightMap.MOTION_BLOCKING) < l.getY(); }
@@ -95,18 +97,18 @@ final class Fate {
   }
   private void begin(String kind, Spell s) {
     switch (kind) {
-      case "bomb" -> raid(s);
-      case "rain" -> { s.left = spell(); w.setStorm(true); w.setWeatherDuration(s.left + 200); tell(p -> open(p) ? "it rains, and the drops burn" : "it rains outside, and it hisses where it falls"); }
-      case "cold" -> { s.left = spell(); if (!on.containsKey("rain")) { w.setStorm(false); w.setClearWeatherDuration(s.left + 200); } tell(p -> "a great cold has come over the city"); }
+      case "bomb" -> { note("空襲開始了"); raid(s); }
+      case "rain" -> { s.left = spell(); w.setStorm(true); w.setWeatherDuration(s.left + 200); tell(p -> open(p) ? "it rains, and the drops burn" : "it rains outside, and it hisses where it falls"); note("下起毒雨了"); }
+      case "cold" -> { s.left = spell(); if (!on.containsKey("rain")) { w.setStorm(false); w.setClearWeatherDuration(s.left + 200); } tell(p -> "a great cold has come over the city"); note("寒潮來了"); }
       case "drop" -> plane(s);
     }
   }
   private void end(String kind) {
     if (on.remove(kind) == null) return;
     switch (kind) {
-      case "bomb" -> tell(p -> "the sirens fall silent");
-      case "rain" -> { w.setStorm(false); w.setClearWeatherDuration(DAY / 2); tell(p -> "the rain stops"); }
-      case "cold" -> tell(p -> "the cold lets go");
+      case "bomb" -> { tell(p -> "the sirens fall silent"); note("空襲結束了"); }
+      case "rain" -> { w.setStorm(false); w.setClearWeatherDuration(DAY / 2); tell(p -> "the rain stops"); note("毒雨停了"); }
+      case "cold" -> { tell(p -> "the cold lets go"); note("寒潮過去了"); }
       default -> { }
     }
   }

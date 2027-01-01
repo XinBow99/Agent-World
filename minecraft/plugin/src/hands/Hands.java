@@ -78,6 +78,7 @@ public final class Hands extends JavaPlugin implements Listener {
       worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); market = new Market(this, this::agent); for (String c : List.of("stock", "company")) getCommand(c).setExecutor(market); getServer().getPluginManager().registerEvents(worlds, this);
       getServer().getPluginManager().registerEvents(new Gates(this, p -> maker(p) && !stage.is(p.getWorld())), this);
       jail = new Jail(this, getDataFolder().toPath().resolve("jail.json"), worlds, stage, n -> agents.contains(n.toLowerCase(Locale.ROOT))); getServer().getPluginManager().registerEvents(jail, this); for (String c : List.of("police", "free")) getCommand(c).setExecutor(jail);
+      feed = board.feed = new Feed(this, worlds, this::agent); getServer().getPluginManager().registerEvents(feed, this);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -93,7 +94,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds; private Market market; private Jail jail;
+  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds; private Market market; private Jail jail; Feed feed;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -214,6 +215,8 @@ public final class Hands extends JavaPlugin implements Listener {
         f.complete(new JsonObject()); return;
       }
       if (op.equals("asked")) { market.asked(f); return; }
+      if (op.equals("news")) { feed.asked(f); return; }
+      if (op.equals("land")) { f.complete(feed.land()); return; }
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
       Player p = who(name); if (!op.equals("interrupt")) jail.check(p, op);
       if (op.equals("police")) { f.complete(jail.act(p, q)); return; }

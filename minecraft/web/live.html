@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Craft 轉播</title>
+<style>
+:root {
+  color-scheme: light; --page: #f5f5f3; --card: #ffffff; --ink: #191919; --soft: #5f5f5f; --line: #e4e4e1; --wash: #f0f0ed; --focus: #257de0;
+  --bad: #c4282a; --good: #006c10; --blue: #1c62b3; --gold: #8a5a00; --L: .5; --C: .15;
+}
+@media (prefers-color-scheme: dark) { :root {
+  color-scheme: dark; --page: #111111; --card: #191919; --ink: #efefef; --soft: #a3a3a3; --line: #2f2f2f; --wash: #242424; --focus: #338ced;
+  --bad: #ff8080; --good: #41c957; --blue: #7ab5f5; --gold: #e0a93a; --L: .78; --C: .13;
+} }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+main { height: 100dvh; max-width: 1500px; margin: 0 auto; padding: 24px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0; } h2 { font-size: 13px; font-weight: 500; color: var(--soft); margin: 0 0 6px; }
+.soft { color: var(--soft); } .small { font-size: 13px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+nav { display: flex; gap: 4px; } nav a { padding: 5px 12px; border-radius: 7px; text-decoration: none; color: var(--soft); } nav a:hover { background: var(--wash); } nav a[aria-current] { color: var(--ink); background: var(--wash); font-weight: 600; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 14px; } .set { display: flex; gap: 4px; }
+.set button { padding: 4px 11px; border-radius: 7px; color: var(--soft); border: 1px solid transparent; } .set button:hover { background: var(--wash); } .set button[aria-pressed=true] { color: var(--ink); background: var(--card); border-color: var(--line); font-weight: 600; }
+#only button { border: 1px solid var(--line); border-radius: 7px; padding: 4px 11px; background: var(--card); }
+.body { flex: 1; min-height: 0; display: grid; grid-template: "feed side" minmax(0, 1fr) / minmax(0, 1fr) 260px; gap: 16px; }
+.body.mapped { grid-template: "feed map" minmax(0, 1.1fr) "feed side" minmax(0, 1fr) / minmax(0, 1fr) minmax(300px, 38%); } .body.big { grid-template: "map feed" minmax(0, 1.4fr) "map side" minmax(0, 1fr) / minmax(0, 1fr) minmax(300px, 34%); }
+.feed { grid-area: feed; } #side { grid-area: side; } #map { grid-area: map; position: relative; overflow: hidden; touch-action: none; cursor: grab; background: var(--wash); } #map.held { cursor: grabbing; } #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tools { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 2; } .tools .set { pointer-events: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 2px; font-size: 13px; } .tools .set button { padding: 2px 9px; } .tools .set button[aria-pressed=true] { background: var(--wash); border-color: transparent; }
+.pin { position: absolute; left: 0; top: 0; z-index: 1; font-size: 13px; line-height: 18px; white-space: nowrap; padding: 0 6px; border-radius: 5px; background: var(--card); border: 1px solid oklch(var(--L) var(--C) var(--h) / .55); box-shadow: 0 1px 3px #0003; } .pin .still { color: var(--soft); font-weight: 400; margin-left: 5px; } .pin.on { outline: 2px solid oklch(var(--L) var(--C) var(--h)); }
+#void { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--soft); font-size: 13px; pointer-events: none; } .idle { color: var(--bad) !important; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-width: 0; min-height: 0; }
+.feed { position: relative; display: flex; } #log { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 18px; overflow-anchor: none; }
+#side { overflow-y: auto; padding: 14px 16px; } #side section + section { margin-top: 16px; } #side ul { list-style: none; margin: 0; padding: 0; } #side li { padding: 3px 0; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; } #side li > span { flex: none; }
+.who { color: oklch(var(--L) var(--C) var(--h)); font-weight: 650; overflow-wrap: anywhere; text-align: left; } .who:hover { text-decoration: underline; }
+.at { padding: 0 4px; border-radius: 4px; background: oklch(var(--L) var(--C) var(--h) / .13); } .at.all { color: var(--gold); font-weight: 650; background: color-mix(in srgb, var(--gold) 15%, transparent); }
+.say { padding: 7px 0; } .say p { margin: 1px 0 0; overflow-wrap: anywhere; } .meta { font-size: 12px; color: var(--soft); margin-left: 8px; font-variant-numeric: tabular-nums; }
+.deed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; padding: 6px 10px; margin: 4px -10px; border-radius: 7px; background: var(--wash); font-size: 14px; overflow-wrap: anywhere; }
+.tag { font-size: 12px; font-weight: 600; color: var(--k, var(--soft)); white-space: nowrap; } .deed .meta { margin: 0; }
+.long { grid-column: 2 / -1; color: var(--soft); margin: 2px 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; cursor: pointer; text-align: left; } .long[aria-expanded=true] { display: block; }
+.moves { font-size: 13px; color: var(--soft); padding: 5px 0; } .moves .who { font-weight: 500; }
+.day { text-align: center; font-size: 12px; color: var(--soft); padding: 10px 0; }
+#more { display: block; margin: 0 auto 8px; font-size: 13px; color: var(--soft); padding: 4px 12px; border-radius: 7px; } #more:hover { background: var(--wash); }
+#fresh { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--ink); color: var(--card); font-size: 13px; font-weight: 600; border-radius: 7px; padding: 6px 14px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .body.mapped { grid-template: "side" auto "map" 34dvh "feed" minmax(0, 1fr) / minmax(0, 1fr); } .body.big { grid-template: "side" auto "map" minmax(0, 1fr) "feed" 24dvh / minmax(0, 1fr); } main { padding: 16px 12px 12px; gap: 10px; } h1 { font-size: 20px; } nav a { padding: 5px 9px; } .body { grid-template: "side" auto "feed" minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; } #side { padding: 8px 12px; display: flex; gap: 18px; overflow-x: auto; } #side section { flex: none; } #side section + section { margin: 0; } #side ul { display: flex; gap: 12px; } #side h2 { margin: 0; } #side li > span, .away { display: none; } #log { padding: 10px 12px; } .bar { gap: 6px 10px; } .set button { padding: 4px 9px; } }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Agent Craft 轉播</h1><nav aria-label="頁面" id="nav"></nav><span id="trouble" role="status" class="small"></span></header>
+<div class="bar"><div class="set" id="worlds" role="group" aria-label="世界"></div><div class="set" id="kinds" role="group" aria-label="內容"></div><div id="only" hidden></div></div>
+<div class="body"><div class="card feed"><div id="log" role="log" tabindex="0" aria-label="聊天和事件"><button id="more" hidden>看更早的</button><div id="list"><p class="soft">讀取中…</p></div></div><button id="fresh" hidden></button></div><div class="card" id="map" role="group" aria-label="誰在哪裡" hidden><canvas></canvas><div class="tools"><div class="set" id="lands"></div><div class="set" id="zoom"></div></div><div id="pins"></div><p id="void" hidden></p></div><aside class="card" id="side" aria-label="誰在線上"></aside></div>
+</main>
+<script type="module">
+const $ = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (v !== undefined) k in e && k !== 'style' ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); return e }
+const by = id => document.getElementById(id), log = by('log'), list = by('list')
+const WORLD = { city: '生存', survival: '生存', creative: '創造', event: '活動' }, MOVES = ['join', 'quit', 'go']
+const TAG = { death: ['死亡', '--bad'], deed: ['成就', '--good'], post: ['公告板', '--blue'], police: ['警察', '--bad'], event: ['活動', '--gold'], news: ['天象'], money: ['市場', '--gold'] }
+const DOING = { dig: '在挖', place: '在蓋', build: '在蓋', fill: '在蓋', copy: '在蓋', walk: '在走路', drive: '在趕路', jump: '在走路', craft: '在合成', attack: '在打架', wait: '在等', say: '在說話', photo: '在拍照', film: '在拍片', stocks: '在看股票', company: '在管公司', board: '在看公告', post: '在貼公告', put: '在放東西', take: '在拿東西', open: '在翻箱子', eat: '在吃東西', look: '在看四周', blocks: '在看四周', survey: '在看四周', scan: '在看四周', find: '在找東西', sleep: '在睡覺', write: '在寫牌子', event: '在辦活動' }
+const time = t => new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), day = t => new Date(t).toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
+let lines = [], who = [], here = [], away = [], first = 0, last = -1, unseen = 0, asking = false
+const see = { world: 'all', say: true, deeds: true, moves: true, only: '' }, open = new Set()
+
+/** everybody has a colour of their own: each new one lies as far as can be from those before */
+const find = n => who.find(w => w.toLowerCase() === n.toLowerCase())
+const hue = n => `--h:${Math.round((who.indexOf(n) * 137.508 + 250) % 360)}`
+const name = (n, text = n, at) => $('button', { className: 'who' + (at ? ' at' : ''), style: hue(n), title: `只看 ${n}`, onclick: () => pick(see.only === n ? '' : n) }, text)
+const KNOWN = () => new RegExp(`(?<![A-Za-z0-9_])(${[...who].sort((a, b) => b.length - a.length).join('|') || '(?!)'})(?![A-Za-z0-9_])`, 'g')
+/** text with those it calls in their colours; in what the game tells, names need no @ */
+function words(text, told) {
+  const out = []; let i = 0
+  for (const m of text.matchAll(told ? KNOWN() : /[@＠]([A-Za-z][A-Za-z0-9_]{1,15}|大家)/g)) {
+    const all = !told && /^(all|everyone|大家)$/i.test(m[1]), n = all ? null : find(m[1]); if (!all && !n) continue
+    out.push(text.slice(i, m.index), all ? $('span', { className: 'at all' }, m[0]) : name(n, m[0], !told)); i = m.index + m[0].length
+  }
+  return [...out, text.slice(i)]
+}
+const calls = (l, n) => l.who === n || !!l.text && new RegExp(`(?<![A-Za-z0-9_])${n}(?![A-Za-z0-9_])`, 'i').test(l.text)
+const main = w => w === 'survival' ? 'city' : w
+const shown = l => (see.world === 'all' || !l.world || main(l.world) === see.world) && (l.kind === 'say' ? see.say : MOVES.includes(l.kind) ? see.moves : see.deeds) && (!see.only || calls(l, see.only))
+
+/** what one says in a row stands together, and so do those who come and go */
+function groups() {
+  const out = []; let d = ''
+  for (const l of lines) {
+    if (!shown(l)) continue; const t = day(l.at), g = out.at(-1), p = g?.lines?.at(-1); if (t !== d) { out.push({ day: d = t, key: 'd' + t }); }
+    const same = p && t === day(p.at) && (MOVES.includes(l.kind) ? MOVES.includes(p.kind) && l.at - g.lines[0].at < 600e3 && g.lines.length < 12 : l.kind === p.kind && p.who === l.who && p.world === l.world && (l.kind === 'say' ? l.at - p.at < 180e3 : l.kind === 'death' && p.text === l.text && l.at - p.at < 600e3))
+    if (same) g.lines.push(l); else out.push({ lines: [l] })
+  }
+  for (const g of out) g.key ??= `${g.lines[0].n}-${g.lines.at(-1).n}`; return out
+}
+const meta = l => $('span', { className: 'meta' }, l.world && see.world === 'all' ? (WORLD[l.world] ?? l.world) + '　' : '', $('time', { dateTime: new Date(l.at).toISOString(), title: new Date(l.at).toLocaleString('zh-TW') }, time(l.at)))
+function draw(g) {
+  if (g.day) return $('div', { className: 'day' }, g.day); const [l] = g.lines
+  if (l.kind === 'say') { // the game cuts what is long into lines, which come at once: they are one again here
+    const said = []; let p; for (const x of g.lines) { if (p && x.at - p.at < 1500 && p.text.length > 110) said[said.length - 1] += (/[\x21-\x7e]$/.test(p.text) && /^[\x21-\x7e]/.test(x.text) ? ' ' : '') + x.text; else said.push(x.text); p = x }
+    return $('div', { className: 'say' }, name(l.who), meta(l), said.map(t => $('p', {}, words(t))))
+  }
+  if (MOVES.includes(l.kind)) return $('div', { className: 'moves' }, g.lines.flatMap((x, i) => [i ? '、' : '', name(x.who), { join: ' 上線', quit: ' 離開', go: ` 去了${WORLD[x.world] ?? x.world}世界` }[x.kind]]), meta({ at: g.lines.at(-1).at }))
+  const [tag, colour] = TAG[l.kind] ?? ['消息'], told = l.kind === 'death' ? [name(l.who), ' ' + l.text + (g.lines.length > 1 ? `　×${g.lines.length}` : '')] : l.kind === 'deed' ? [name(l.who), ` 達成「${l.text}」`] : l.kind === 'post' ? [name(l.who), ` ${l.again ? '改了' : '貼了'}「${l.title}」`] : words(l.text ?? '', true)
+  const long = l.kind === 'post' && l.text && $('button', { className: 'long', 'aria-expanded': String(open.has(l.n)), onclick: e => { open.has(l.n) ? open.delete(l.n) : open.add(l.n); e.currentTarget.setAttribute('aria-expanded', String(open.has(l.n))) } }, l.text)
+  return $('div', { className: 'deed', style: colour && `--k:var(${colour})` }, $('span', { className: 'tag' }, tag), $('span', {}, told), meta(g.lines.at(-1)), long)
+}
+let follow = true // whoever scrolls up to read stays there; else the newest is kept in sight, whatever the size of the window
+const bottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60
+/** keep: the lines that stay as they are are left alone, so that what somebody marks stays marked */
+function render(anew) {
+  const end = anew || follow, was = log.scrollHeight - log.scrollTop, all = groups(); if (anew) list.replaceChildren()
+  if (!all.length) list.replaceChildren($('p', { className: 'soft' }, lines.length ? '這樣篩選沒有內容。' : '還沒有人說話。有人在遊戲裡開口，這裡就會出現。'))
+  else {
+    const old = new Map([...list.children].map(e => [e.dataset.key, e])); let at = list.firstChild
+    for (const g of all) { const e = old.get(g.key); if (e && e === at) { at = at.nextSibling; continue } const k = e ?? draw(g); k.dataset.key = g.key; list.insertBefore(k, at) }
+    while (at) { const k = at.nextSibling; at.remove(); at = k }
+  }
+  by('more').hidden = !lines.length || lines[0].n <= first
+  if (end) { follow = true; log.scrollTop = log.scrollHeight; unseen = 0 } by('fresh').hidden = !unseen; by('fresh').textContent = `${unseen} 則新的`; return was
+}
+const LAZY = 300 // seconds without a step or a stroke of work
+const span = s => s < 3600 ? Math.max(1, Math.floor(s / 60)) + ' 分鐘' : s < 86400 ? Math.floor(s / 3600) + ' 小時' : Math.floor(s / 86400) + ' 天'
+const state = p => p.still >= LAZY ? span(p.still) + '沒動手' : p.agent ? p.doing ? DOING[p.doing] ?? '在忙' : '待著' : '真人'
+function side() {
+  const at = w => here.filter(p => main(p.world) === w).sort((a, b) => !!a.agent - !!b.agent || a.name.localeCompare(b.name))
+  const rooms = ['city', 'creative', 'event'].map(w => [w, at(w)]).filter(([, l]) => l.length)
+  const now = JSON.stringify([here.map(p => [p.name, p.world, state(p)]), away.map(([n, t]) => [n, span((Date.now() - t) / 1000)]), who.length, see.only]); if (side.was === now) return; side.was = now
+  by('side').replaceChildren(...(rooms.length ? rooms.map(([w, l]) => $('section', {}, $('h2', {}, `${WORLD[w]}世界　${l.length} 人`), $('ul', {}, l.map(p => $('li', {}, name(p.name), $('span', { className: 'small soft' + (p.still >= LAZY ? ' idle' : '') }, state(p))))))) : [$('section', {}, $('p', { className: 'soft small', style: 'margin:0' }, '現在沒有人在線上。'))]),
+    ...(away.length ? [$('section', { className: 'away' }, $('h2', {}, '不在線上'), $('ul', {}, away.map(([n, t]) => $('li', {}, name(n), $('span', { className: 'small soft' }, span((Date.now() - t) / 1000) + '前')))))] : []))
+}
+function bar() {
+  const b = (text, on, f) => $('button', { 'aria-pressed': String(on), onclick: () => { f(); bar(); render(true) } }, text)
+  by('worlds').replaceChildren(...[['all', '全部'], ['city', '生存'], ['creative', '創造']].map(([w, t]) => b(t, see.world === w, () => { see.world = w })))
+  by('kinds').replaceChildren(...[['say', '聊天'], ['deeds', '事件'], ['moves', '進出']].map(([k, t]) => b(t, see[k], () => { see[k] = !see[k] })))
+  by('only').hidden = !see.only; by('only').replaceChildren(see.only ? $('button', { onclick: () => pick(''), 'aria-label': `不再只看 ${see.only}` }, '只看 ', $('span', { className: 'who', style: hue(see.only) }, see.only), '　✕') : '')
+}
+function pick(n) { see.only = n; bar(); render(true); side(); const p = here.find(p => p.name === n); if (p?.x !== undefined && map.on) map.to(p); map.draw() }
+async function load() {
+  if (asking) return; asking = true
+  try {
+    const r = await fetch('live.json' + (last >= 0 ? '?after=' + last : '')); if (!r.ok) throw 0; const p = await r.json(), begin = last < 0 || p.anew, grew = who.length !== p.who.length
+    who = p.who; here = p.here; away = p.away ?? []; first = p.first; last = p.last; by('trouble').textContent = ''
+    if (begin) { lines = p.lines; by('nav').replaceChildren(...[...(p.stocks ? [['stocks', '炒股'], ['wealth', '總資產'], ['companies', '公司']] : []), ['live', '轉播']].map(([h, t]) => $('a', { href: h, 'aria-current': h === 'live' ? 'page' : undefined }, t))) }
+    else { if (!follow) unseen += p.lines.filter(shown).length; lines.push(...p.lines); if (lines.length > 3000 && follow) lines.splice(0, lines.length - 3000) }
+    if (begin || grew || p.lines.length) render(begin); side(); map.turn(p.map, p.two)
+  } catch { by('trouble').textContent = '連不上，會自動再試'; if (last < 0) list.replaceChildren($('p', { className: 'soft' }, '現在連不上，等一下會自動再試。')) }
+  asking = false
+}
+by('more').onclick = async () => { try { const p = await (await fetch('live.json?before=' + lines[0].n)).json(); first = p.first; lines.unshift(...p.lines.filter(l => l.n < lines[0].n)); const was = render(); log.scrollTop = log.scrollHeight - was } catch { by('trouble').textContent = '連不上，會自動再試' } }
+by('fresh').onclick = () => { log.scrollTop = log.scrollHeight }
+const size = () => log.clientWidth + 'x' + log.clientHeight; let fits = ''
+new ResizeObserver(() => { fits = size(); if (follow) log.scrollTop = log.scrollHeight }).observe(log)
+log.onscroll = () => { if (fits !== size()) return; follow = bottom(); // a window that changes moves the words too, and that is nobody's wish
+  if (unseen && follow) { unseen = 0; by('fresh').hidden = true } }
+/** who is where: the land from above as far as anybody has been, one cell for two blocks; drag and zoom it */
+const map = {
+  on: false, world: 'city', x: 0, z: 0, scale: 1, free: false, lands: {}, asked: 0,
+  turn(on, two) {
+    this.two = two; if (!on) return; if (!this.on) { this.on = true; by('map').hidden = false; document.querySelector('.body').classList.add('mapped'); if (!here.some(p => main(p.world) === 'city' && p.x !== undefined) && here.some(p => p.world === 'creative')) this.world = 'creative'; this.tools() }
+    if (!this.free) this.fit(); if (Date.now() - this.asked > 15e3) this.fetch(); this.draw()
+  },
+  tools() {
+    const b = (t, f, on, label) => $('button', { onclick: f, 'aria-pressed': on === undefined ? undefined : String(on), 'aria-label': label }, t), go = w => () => { this.world = w; this.free = false; this.fit(); this.tools(); this.fetch(); this.draw() }
+    by('lands').hidden = !this.two; by('lands').replaceChildren(b('生存', go('city'), this.world === 'city'), b('創造', go('creative'), this.world === 'creative')); const big = document.querySelector('.body').classList.contains('big')
+    by('zoom').replaceChildren(b('＋', () => this.zoom(1.5), undefined, '放大'), b('－', () => this.zoom(1 / 1.5), undefined, '縮小'), b('看全部', () => { this.free = false; this.fit(); this.draw() }), b(big ? '縮回' : '大地圖', () => { document.querySelector('.body').classList.toggle('big'); this.tools() }))
+  },
+  size() { const e = by('map'); return [e.clientWidth, e.clientHeight] },
+  folk() { return here.filter(p => main(p.world) === this.world && p.x !== undefined) },
+  fit() {
+    const l = this.folk(), [w, h] = this.size(); if (!l.length || !w) return; const xs = l.map(p => p.x), zs = l.map(p => p.z), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs)
+    this.x = (x0 + x1) / 2; this.z = (z0 + z1) / 2; this.scale = Math.max(.05, Math.min(3, (w - 150) / (x1 - x0 + 40), (h - 90) / (z1 - z0 + 40)))
+  },
+  to(p) { if (main(p.world) !== this.world) { this.world = main(p.world); this.tools(); this.fetch() } this.x = p.x; this.z = p.z; this.scale = Math.max(this.scale, 2); this.free = true },
+  zoom(k, px, py) { const [w, h] = this.size(), dx = (px ?? w / 2) - w / 2, dy = (py ?? h / 2) - h / 2, s = Math.max(.05, Math.min(16, this.scale * k)); this.x += dx / this.scale - dx / s; this.z += dy / this.scale - dy / s; this.scale = s; this.free = true; this.draw() },
+  async fetch() {
+    const w = this.world, l = this.lands[w] ??= { n: 0, parts: new Map() }; this.asked = Date.now()
+    try {
+      const names = w === 'city' ? [here.find(p => main(p.world) === 'city')?.world ?? l.name ?? 'city'] : [w]; l.name = names[0]; const r = await fetch(`live/land.json?world=${l.name}&after=${l.n}`); if (!r.ok) return; const d = await r.json(); if (d.anew) l.parts.clear(); l.n = d.n
+      const ink = d.inks.map(c => c ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : null)
+      for (const [k, v] of Object.entries(d.chunks)) { // parts of 32 by 32 chunks, each a picture
+        const [cx, cz] = k.split(',').map(Number), rk = (cx >> 5) + ',' + (cz >> 5); let p = l.parts.get(rk); if (!p) { const c = document.createElement('canvas'); c.width = c.height = 256; l.parts.set(rk, p = { x: (cx >> 5) * 512, z: (cz >> 5) * 512, c, g: c.getContext('2d') }) }
+        const im = p.g.createImageData(8, 8), b = atob(v); for (let i = 0; i < 64; i++) { const c = ink[b.charCodeAt(i)]; if (c) im.data.set([...c, 255], i * 4) } p.g.putImageData(im, (cx & 31) * 8, (cz & 31) * 8)
+      }
+      if (w === this.world) this.draw()
+    } catch { }
+  },
+  draw() {
+    if (!this.on) return; const c = document.querySelector('#map canvas'), [w, h] = this.size(), d = devicePixelRatio || 1; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d) }
+    const g = c.getContext('2d'), s = this.scale, X = x => (x - this.x) * s + w / 2, Z = z => (z - this.z) * s + h / 2, css = getComputedStyle(document.documentElement), L = css.getPropertyValue('--L'), C = css.getPropertyValue('--C'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.imageSmoothingEnabled = s < .5
+    for (const p of this.lands[this.world]?.parts.values() ?? []) { const a = X(p.x), b = Z(p.z), e = X(p.x + 512), f = Z(p.z + 512); if (e > 0 && f > 0 && a < w && b < h) g.drawImage(p.c, Math.floor(a), Math.floor(b), Math.ceil(e) - Math.floor(a), Math.ceil(f) - Math.floor(b)) }
+    const taken = [], pins = [], folk = this.folk().sort((a, b) => a.z - b.z || a.name.localeCompare(b.name))
+    for (const p of folk) { // names that would lie on each other make room, with a line to where they belong
+      const x = X(p.x), y = Z(p.z); if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue; const t = p.name + (p.still >= LAZY ? '　' + span(p.still) + '沒動手' : ''), wide = [...t].reduce((n, c) => n + (c > '\u2000' ? 13 : 7.6), 14), left = Math.max(2, Math.min(x + 9, w - wide - 2)); let top = Math.max(42, Math.min(y - 10, h - 22)), i = 0
+      while (i++ < 40 && taken.some(r => left < r[0] + r[2] && left + wide > r[0] && top < r[1] + 21 && top + 21 > r[1])) top = top + 21 > h - 22 ? 42 : top + 21; taken.push([left, top, wide])
+      const colour = `oklch(${L} ${C} ${hue(p.name).slice(4)})`; g.strokeStyle = colour; g.lineWidth = 1.5; if (Math.abs(top + 10 - y) > 12) { g.beginPath(); g.moveTo(x, y); g.lineTo(left, top + 10); g.stroke() }
+      g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = colour; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke()
+      pins.push($('button', { className: 'who pin' + (see.only === p.name ? ' on' : ''), style: `${hue(p.name)};transform:translate(${Math.round(left)}px,${Math.round(top)}px)`, title: `${p.name}　${state(p)}${p.under ? '　在室內或地下' : ''}　大約 x ${p.x}、z ${p.z}`, onclick: () => pick(see.only === p.name ? '' : p.name) }, p.name, p.still >= LAZY && $('span', { className: 'still idle' }, span(p.still) + '沒動手')))
+    }
+    const now = pins.map(e => e.outerHTML).join(''); if (this.was !== now) { this.was = now; by('pins').replaceChildren(...pins) }
+    by('void').hidden = folk.length > 0; by('void').textContent = '這個世界現在沒有人。'
+  },
+  hold() {
+    const e = by('map'), down = new Map(); let gap = 0
+    e.onpointerdown = v => { if (v.target.closest('button')) return; e.setPointerCapture(v.pointerId); down.set(v.pointerId, v); e.classList.add('held'); gap = 0 }
+    e.onpointerup = e.onpointercancel = v => { down.delete(v.pointerId); gap = 0; if (!down.size) e.classList.remove('held') }
+    e.onpointermove = v => {
+      const was = down.get(v.pointerId); if (!was) return; down.set(v.pointerId, v)
+      if (down.size === 1) { this.x -= (v.clientX - was.clientX) / this.scale; this.z -= (v.clientY - was.clientY) / this.scale; this.free = true; this.draw() }
+      else { const [a, b] = [...down.values()], r = e.getBoundingClientRect(), g = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (gap) this.zoom(g / gap, (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top); gap = g }
+    }
+    e.addEventListener('wheel', v => { v.preventDefault(); const r = e.getBoundingClientRect(); this.zoom(Math.exp(-v.deltaY / 400), v.clientX - r.left, v.clientY - r.top) }, { passive: false }); new ResizeObserver(() => { if (this.on) { if (!this.free) this.fit(); this.draw() } }).observe(e)
+  }
+}
+map.hold(); matchMedia('(prefers-color-scheme: dark)').onchange = () => map.draw()
+bar(); load(); setInterval(() => { if (!document.hidden) load() }, 2500); document.addEventListener('visibilitychange', () => { if (!document.hidden) load() })
+</script>
+</body>
+</html>
