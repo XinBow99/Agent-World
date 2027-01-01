@@ -20,6 +20,10 @@ export class Exchange {
     this.only = list && [...new Set(list.map(symbol))].map(s => code(s) ? s + '.TW' : s); this.list = this.only ?? LIST // with a list, only that is traded; without, the whole market is, and LIST is what one sees first
     this.state = state?.accounts ? state : { began: now(), accounts: {}, quotes: {}, events: {}, n: 0 }
     for (const a of Object.values(this.state.accounts)) a.bank ??= 0 // from before there was a bank: all they have is with their shares
+    for (const a of Object.values(this.state.accounts)) if (!a.side) { // from before the two were told apart: what they did is still written down
+      a.side = []; a.put = { net: 0, top: 0 }
+      for (const d of a.deeds ?? []) { const n = { firm: d.sum, got: d.sum, gave: -d.sum }[d.what]; if (n) this.#aside(a, n, d.at); if (d.what === 'in' || d.what === 'out') this.#put(a, d.what === 'in' ? d.sum : -d.sum) }
+    }
     this.trail = Object.fromEntries(Object.entries(trail ?? {}).filter(([n, l]) => Object.hasOwn(this.state.accounts, n) && l[0]?.[0] >= this.state.accounts[n].since)) // of accounts that began anew the old one is over
   }
   now() { return this.clock() + this.skew }
@@ -137,9 +141,20 @@ export class Exchange {
     a.cash -= paid; this.#move(a, s, n, q.time, paid, true); if (shut) a.won = cent((a.won ?? 0) + won)
     this.#deed(a, 'trade', { symbol: s, name: q.name, n, price: q.price, currency: q.currency, sum: cent(Math.abs(n) * one), fee: cent(fee), ...(shut ? { won } : {}) })
   }
+  // ---- what came by trading, and what did not ----
+  /** money that came or went and has nothing to do with shares: wages, orders, gifts. side: when, and how much it is in all since then */
+  #aside(a, n, at = this.now()) { const l = a.side, all = cent((l.at(-1)?.[1] ?? 0) + n); if (l.at(-1)?.[0] === at) l.at(-1)[1] = all; else l.push([at, all]) }
+  /** put: what they brought to the securities account since the beginning, less what they took out, and the most that ever was */
+  #put(a, n) { a.put.net = cent(a.put.net + n); a.put.top = Math.max(a.put.top, a.put.net) }
+  aside(a, at = Infinity) { return a.side.findLast(([t]) => t <= at)?.[1] ?? 0 }
+  /** what trading alone has brought, or cost, since the beginning */
+  profit(a) { return cent(this.wealth(a) - a.start - this.aside(a)) }
+  /** in percent of all the money they ever had at work there */
+  rate(a) { return this.profit(a) / (a.start + a.put.top) * 100 }
+  traded(a) { return a.won !== undefined || Object.keys(a.shares).length > 0 || [...a.moves, ...a.deeds ?? []].some(m => m.trade || m.what === 'trade') }
   #note(name, a, text) { a.news.push({ at: new Date(this.now()).toISOString(), text }); a.news = a.news.slice(-50); this.tell(name, text) }
   // ---- orders ----
-  account(name) { const all = this.state.accounts; if (!Object.hasOwn(all, name)) { all[name] = { since: this.now(), start: this.cash, cash: this.cash, bank: 0, shares: {}, orders: [], moves: [], news: [] }; this.trail[name] = [[all[name].since, this.cash]]; this.save(this.state) } return all[name] }
+  account(name) { const all = this.state.accounts; if (!Object.hasOwn(all, name)) { all[name] = { since: this.now(), start: this.cash, cash: this.cash, bank: 0, shares: {}, orders: [], moves: [], news: [], side: [], put: { net: 0, top: 0 } }; this.trail[name] = [[all[name].since, this.cash]]; this.save(this.state) } return all[name] }
   /** a person opens an account; true if there was none */
   join(name) { const fresh = !Object.hasOwn(this.state.accounts, name), a = this.account(name); if (!a.person) { a.person = true; this.save(this.state) } return fresh }
   /** the person with an account who has that name, in any case */
@@ -186,15 +201,15 @@ export class Exchange {
     }
     if (fresh) this.keepTrail(this.trail)
   }
-  /** the way since a time, in no more than about so many points */
+  /** what trading has brought since a time, in no more than about so many points */
   way(name, from = 0, most = 240) {
-    const a = this.state.accounts[name], t = this.now(), l = this.trail[name] ?? [], i = l.findLastIndex(([p]) => p <= from), inside = l.slice(i + 1), begin = Math.max(from, a.since), step = Math.max((t - begin) / most, 1)
+    const a = this.state.accounts[name], t = this.now(), l = (this.trail[name] ?? []).map(([p, w]) => [p, Math.round(w - a.start - this.aside(a, p))]), i = l.findLastIndex(([p]) => p <= from), inside = l.slice(i + 1), begin = Math.max(from, a.since), step = Math.max((t - begin) / most, 1)
     const out = i >= 0 ? [[begin, l[i][1]]] : []; let last = -1, was = out[0]
     for (const p of inside) {
       if (was && p[0] - was[0] > 2 * step && p[0] - was[0] > 2 * MIN) out.push([p[0] - MIN, was[1]]) // it stood still until then, and the line does too
       was = p; const k = Math.floor((p[0] - begin) / step); if (k === last && out.length > 1) out[out.length - 1] = p; else out.push(p); last = k
     }
-    out.push([t, Math.round(this.wealth(a))]); return out
+    out.push([t, Math.round(this.profit(a))]); return out
   }
   // ---- more than one has ----
   /** what one has at stake, for and against */
@@ -226,18 +241,18 @@ export class Exchange {
   move(name, n) {
     const a = this.account(name); if (!(Math.abs(n) > 0 && Number.isFinite(n))) throw new Error('amount is more than 0')
     if (n > 0) this.#bank(a, n); else { const own = this.total(a) + n; if (own < 0 || this.stake(a) > own * this.most) throw new Error(`you cannot take that much out: your securities account is worth ${cent(this.total(a))}, with ${cent(this.stake(a))} at stake`) }
-    a.cash = cent(a.cash + n); a.bank = cent(a.bank - n); this.#deed(a, n > 0 ? 'in' : 'out', { sum: Math.abs(n) }); this.keep(); return { moved: Math.abs(n), to: n > 0 ? 'securities' : 'bank', bank: a.bank, cash: a.cash }
+    a.cash = cent(a.cash + n); a.bank = cent(a.bank - n); this.#put(a, n); this.#deed(a, n > 0 ? 'in' : 'out', { sum: Math.abs(n) }); this.keep(); return { moved: Math.abs(n), to: n > 0 ? 'securities' : 'bank', bank: a.bank, cash: a.cash }
   }
   // ---- for the companies, which have their money here ----
   /** to somebody's bank, or with less than nothing from it */
-  shift(name, sum, why) { const a = this.account(name); if (sum < 0) this.#bank(a, -sum); a.bank = cent(a.bank + sum); this.#deed(a, 'firm', { ...why, sum }) }
+  shift(name, sum, why) { const a = this.account(name); if (sum < 0) this.#bank(a, -sum); a.bank = cent(a.bank + sum); this.#aside(a, sum); this.#deed(a, 'firm', { ...why, sum }) }
   note(name, text) { this.#note(name, this.account(name), text) }
   keep() { this.#mark(); this.save(this.state) }
   give(name, to, amount) {
     const a = this.account(name), other = this.who(String(to ?? '')), n = cent(Number(amount)); if (!other) throw new Error(`there is nobody called ${to}`)
     if (other === name) throw new Error('that is you'); if (!(n > 0 && Number.isFinite(n))) throw new Error('amount is more than 0')
     this.#bank(a, n)
-    const b = this.account(other); a.bank = cent(a.bank - n); b.bank = cent(b.bank + n); this.#deed(a, 'gave', { who: other, sum: n }); this.#deed(b, 'got', { who: name, sum: n }); this.#mark(); this.#note(name, a, `you gave ${other} ${n}`); this.#note(other, b, `${name} gave you ${n}`); this.save(this.state); return { gave: n, to: other }
+    const b = this.account(other); a.bank = cent(a.bank - n); b.bank = cent(b.bank + n); this.#aside(a, -n); this.#aside(b, n); this.#deed(a, 'gave', { who: other, sum: n }); this.#deed(b, 'got', { who: name, sum: n }); this.#mark(); this.#note(name, a, `you gave ${other} ${n}`); this.#note(other, b, `${name} gave you ${n}`); this.save(this.state); return { gave: n, to: other }
   }
   /** from the host, without interest; it does not count as gain */
   lend(to, amount) {
@@ -264,17 +279,18 @@ export class Exchange {
   }
   mine(name) {
     const a = this.account(name), total = this.total(a), net = this.wealth(a), stake = this.stake(a)
-    return { bank: cent(a.bank), cash: cent(a.cash), securities: cent(total), worth: cent(net), change: cent((net / a.start - 1) * 100), ...(a.loan ? { owed: a.loan } : {}), leverage: total > 0 ? cent(stake / total) : null, orders: a.orders.map(o => this.#shown(o)), news: a.news.slice(-10),
+    return { bank: cent(a.bank), cash: cent(a.cash), securities: cent(total), worth: cent(net), profit: this.profit(a), change: cent(this.rate(a)), ...(a.loan ? { owed: a.loan } : {}), leverage: total > 0 ? cent(stake / total) : null, orders: a.orders.map(o => this.#shown(o)), news: a.news.slice(-10),
       shares: Object.entries(a.shares).map(([s, h]) => { const w = h.n * (this.worth(s) ?? h.cost / h.n); return { symbol: s, name: this.state.quotes[s]?.name, shares: h.n, paid: cent(h.cost), worth: cent(w), gain: cent(w - h.cost), change: cent((w - h.cost) / Math.abs(h.cost) * 100) } }) }
   }
-  ranks() { return Object.entries(this.state.accounts).map(([name, a]) => { const t = this.wealth(a); return { gain: t / a.start, name, worth: cent(t), change: cent((t / a.start - 1) * 100), ...(a.loan ? { owed: a.loan } : {}), since: new Date(a.since).toISOString().slice(0, 10) } }).sort((a, b) => b.gain - a.gain).map(({ gain, ...r }) => r) }
+  /** by what trading has brought; wages and sales do not count */
+  ranks() { return Object.entries(this.state.accounts).map(([name, a]) => { const gain = this.profit(a); return { gain, name, profit: gain, change: cent(this.rate(a)), worth: cent(this.wealth(a)), ...(a.loan ? { owed: a.loan } : {}), since: new Date(a.since).toISOString().slice(0, 10) } }).sort((a, b) => b.gain - a.gain).map(({ gain, ...r }) => r) }
   /** everything, for the page people look at */
   page(from = 0, bot = () => false) {
     const market = end => Object.keys(this.state.quotes).some(s => s !== RATE && /\.TWO?$/.test(s) === end && this.open(s)), times = Object.values(this.state.quotes).filter(q => q.currency).map(q => q.time)
     return { now: this.now(), prices: times.length ? Math.max(...times) : null, tw: market(true), us: market(false), rate: this.state.quotes[RATE]?.price, fee: this.fee * 100, most: this.most,
       people: this.ranks().map(r => {
-        const a = this.state.accounts[r.name], { bank, securities, cash, leverage, shares } = this.mine(r.name)
-        return { ...r, since: a.since, start: a.start, bank, securities, cash, leverage, won: a.won ?? 0, bot: !!bot(r.name), person: !!a.person, way: this.way(r.name, from), deeds: (a.deeds ?? []).slice(-60).reverse(), orders: a.orders.map(({ id, side, symbol, shares, limit, at }) => ({ id, side, symbol, name: this.state.quotes[symbol]?.name, shares, limit, at })),
+        const a = this.state.accounts[r.name], f = this.state.firms?.list.find(f => f.boss === r.name && !f.closed), l = (a.deeds ?? []).toReversed(), cut = on => l.filter(d => ['trade', 'ruin', 'dividend'].includes(d.what) === on).slice(0, 60), { bank, securities, cash, leverage, shares } = this.mine(r.name)
+        return { ...r, since: a.since, start: a.start, aside: this.aside(a), traded: this.traded(a), ...(f ? { firm: { name: f.name, cash: f.cash } } : {}), bank, securities, cash, leverage, won: a.won ?? 0, bot: !!bot(r.name), person: !!a.person, way: this.way(r.name, from), deeds: [...cut(true), ...cut(false)].sort((x, y) => y.at - x.at), orders: a.orders.map(({ id, side, symbol, shares, limit, at }) => ({ id, side, symbol, name: this.state.quotes[symbol]?.name, shares, limit, at })),
           shares: shares.map(h => { const q = this.state.quotes[h.symbol]; return { ...h, price: q?.price, currency: q?.currency, day: q && cent((q.price / q.before - 1) * 100) } }).sort((x, y) => Math.abs(y.worth) - Math.abs(x.worth)) }
       }) }
   }

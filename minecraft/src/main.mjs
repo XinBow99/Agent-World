@@ -348,7 +348,7 @@ const srv = http.createServer(async (req, res) => {
       return send(200, all[page].replace('{{CODE}}', JOIN_CODE ? ' This world asks for a code: add `"code":"..."`; whoever invited you has it.' : ''), 'text/markdown; charset=utf-8')
     }
     if (['GET', 'HEAD'].includes(req.method) && path.startsWith('/film/')) return await show(req, res, path.slice(6))
-    if (req.method === 'GET' && path === '/stocks' && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
+    if (req.method === 'GET' && ['/stocks', '/wealth'].includes(path) && exchange) return send(200, fs.readFileSync(new URL('../web/stocks.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8') // for people to look at
     if (req.method === 'GET' && path === '/companies' && firms) return send(200, fs.readFileSync(new URL('../web/companies.html', import.meta.url), 'utf8'), 'text/html; charset=utf-8')
     if (req.method === 'GET' && path === '/companies.json' && firms) return send(200, firms.page())
     if (req.method === 'GET' && path === '/stocks.json' && exchange) { // what that page shows, made anew every few seconds at most

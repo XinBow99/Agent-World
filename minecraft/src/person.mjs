@@ -34,7 +34,7 @@ export async function typed(exchange, name, words) {
     if (k === 'help' || k === '?') return HELP
     if (k === 'price') { const r = await act({ symbol: w.length ? w : undefined }); return [...r.stocks.slice(0, 15).map(pair), ...(r.unknown?.length ? [`找不到：${r.unknown.join('、')}`] : [])] }
     if (k === 'find') { const { found } = await act({ how: 'find', words: w.join(' ') }); return found.length ? found.slice(0, 10).map(f => `${short(f.symbol)}　${f.name ?? ''}`) : ['沒有找到'] }
-    if (k === 'ranks') { const { ranks } = await act({ how: 'ranks' }), i = ranks.findIndex(r => r.name === name), line = (r, i) => `${i + 1}. ${r.name}　${n0(r.worth)}（${plus(r.change)}%）`; return ranks.length ? [...ranks.slice(0, 10).map(line), ...(i >= 10 ? [line(ranks[i], i)] : [])] : ['還沒有人開戶'] }
+    if (k === 'ranks') { const { ranks } = await act({ how: 'ranks' }), i = ranks.findIndex(r => r.name === name), line = (r, i) => `${i + 1}. ${r.name}　${r.profit > 0 ? '+' : ''}${n0(r.profit)}（${plus(r.change)}%）`; return ranks.length ? ['炒股損益排名，薪水和公司的錢不算：', ...ranks.slice(0, 10).map(line), ...(i >= 10 ? [line(ranks[i], i)] : [])] : ['還沒有人開戶'] }
     if (k && !['buy', 'sell', 'cancel', 'deposit', 'withdraw', 'give', 'repay'].includes(k)) return [`沒有「${how}」這個指令`, ...HELP]
     const fresh = exchange.join(name)
     const hello = fresh ? [`開戶了！給你 ${n0(exchange.cash)} 虛擬台幣，放在證券戶，跟真的錢無關。`] : []
@@ -47,7 +47,7 @@ export async function typed(exchange, name, words) {
     if (k === 'give') { if (w.length < 2) return [...hello, '例如 /stock give Themis 20萬']; await act({ how: k, to: w[0], amount: amount(w[1]) }); return hello } // that it is done is heard like all else
     if (k === 'repay') { const r = await act({ how: k, amount: amount(w[0]) }); return [...hello, `還了服主 ${n0(r.paid)}，還欠 ${n0(r.owed)}`] }
     const m = await act({ how: 'mine' })
-    return [...hello, `資產 ${n0(m.worth)}（${plus(m.change)}%）　銀行 ${n0(m.bank)}　證券戶 ${n0(m.securities)}（現金 ${n0(m.cash)}）　槓桿 ${m.leverage ?? '—'} 倍${m.owed ? `　欠服主 ${n0(m.owed)}` : ''}`,
+    return [...hello, `炒股損益 ${m.profit > 0 ? '+' : ''}${n0(m.profit)}（${plus(m.change)}%）　總資產 ${n0(m.worth)}　銀行 ${n0(m.bank)}　證券戶 ${n0(m.securities)}（現金 ${n0(m.cash)}）　槓桿 ${m.leverage ?? '—'} 倍${m.owed ? `　欠服主 ${n0(m.owed)}` : ''}`,
       ...m.shares.slice(0, 15).map(h => `${label(h)}　${n0(h.shares)} 股${h.shares < 0 ? '（放空）' : ''}　損益 ${h.gain > 0 ? '+' : ''}${n0(h.gain)}（${plus(h.change)}%）`), ...(m.shares.length > 15 ? [`……共 ${m.shares.length} 檔`] : []), ...m.orders.map(o => `等成交 ${order(o)}`), ...(fresh || !m.shares.length && !m.orders.length ? ['輸入 /stock help 看怎麼買賣'] : [])]
   } catch (e) { return [chinese(e.message)] }
 }

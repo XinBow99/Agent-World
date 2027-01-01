@@ -126,15 +126,15 @@ test('an answer the source kept for minutes does not turn the clock back', async
 })
 test('0.03% if the host says nothing', () => assert.equal(new Exchange().fee, 0.0003))
 test('a hair ahead is ahead', async () => {
-  const w = world(); for (const n of ['A', 'B', 'C']) await w.act(n, 'mine'); w.x.state.accounts.C.cash += 1; const r = (await w.act('A', 'ranks')).ranks; assert.equal(r[0].name, 'C'); assert.deepEqual(Object.keys(r[0]), ['name', 'worth', 'change', 'since'])
+  const w = world(); for (const n of ['A', 'B', 'C']) await w.act(n, 'mine'); w.x.state.accounts.C.cash += 1; const r = (await w.act('A', 'ranks')).ranks; assert.equal(r[0].name, 'C'); assert.deepEqual(Object.keys(r[0]), ['name', 'profit', 'change', 'worth', 'since'])
 })
 
 test('the page: gains add up, trades are told, and the way stands still while nothing moves', async () => {
   const kept = [], w = world(); w.x.keepTrail = t => kept.push(JSON.stringify(t)); await w.act('A', 'buy', { symbol: '2330', shares: 100 }); await w.act('B', 'mine'); await w.pass(2 * MIN); w.prices['2330.TW'][0] = 110; await w.pass(2 * MIN); await w.act('A', 'sell', { symbol: '2330', shares: 150 }); await w.pass(2 * MIN)
   w.prices['2330.TW'][0] = 105; await w.pass(60 * MIN); let [a, b] = w.x.page(0, n => n === 'A').people; assert.equal(a.name, 'A'); assert.equal(a.bot, true); assert.equal(b.bot, false)
   assert.equal(a.shares[0].shares, -50); assert.ok(Math.abs(a.won + a.shares[0].gain - (a.worth - a.start)) < .05); assert.deepEqual(a.deeds.map(d => d.n), [-150, 100]); assert.equal(a.deeds[1].won, undefined); assert.equal(a.deeds[0].won, a.won)
-  assert.equal(a.way.at(-1)[1], Math.round(a.worth)); assert.deepEqual(a.way[0], [a.since, a.start]); const still = a.way.at(-3), then = a.way.at(-2); assert.equal(then[0] - still[0], MIN); assert.notEqual(then[1], still[1])
-  assert.deepEqual(b.way.map(p => p[1]), [1e6, 1e6]); assert.equal(w.x.page(w.t - 10 * MIN).people[0].way[0][0], w.t - 10 * MIN)
+  assert.equal(a.way.at(-1)[1], Math.round(a.profit)); assert.deepEqual(a.way[0], [a.since, 0]); const still = a.way.at(-3), then = a.way.at(-2); assert.equal(then[0] - still[0], MIN); assert.notEqual(then[1], still[1])
+  assert.deepEqual(b.way.map(p => p[1]), [0, 0]); assert.equal(w.x.page(w.t - 10 * MIN).people[0].way[0][0], w.t - 10 * MIN)
   const { Exchange } = await import('../src/stocks.mjs'), again = new Exchange({ state: w.x.state, trail: JSON.parse(kept.at(-1)), now: () => w.t }); assert.deepEqual(again.trail, JSON.parse(JSON.stringify(w.x.trail)))
   assert.deepEqual(new Exchange({ state: { ...w.x.state, accounts: { A: { ...w.x.state.accounts.A, since: w.t } } }, trail: w.x.trail }).trail, {}, 'an account that began anew')
 })
@@ -142,4 +142,15 @@ test('accounts from before the page, and a trail that stays small', async () => 
   const w = world(); await w.act('A', 'buy', { symbol: '2330', shares: 100 }); await w.pass(2 * MIN); const a = w.x.state.accounts.A; delete a.deeds; delete a.won; w.x.trail = {}; assert.equal(w.x.page().people[0].deeds.length, 0); assert.equal(w.x.page().people[0].won, 0)
   for (let d = 0; d < 30; d++) for (let i = 0; i < 240; i++) { w.t += MIN; w.prices['2330.TW'][0] = 100 + (i + d) % 7; w.x.state.quotes['2330.TW'].price = w.prices['2330.TW'][0]; w.x.settle(); if (i === 239) w.t += 20 * 60 * MIN }
   const l = w.x.trail.A; assert.ok(l.length < 1200, String(l.length)); assert.ok(l.every((p, i) => !i || p[0] > l[i - 1][0])); assert.ok(l[0][0] > a.since, 'what was before is not known'); assert.ok(w.x.way('A').length < 400)
+})
+
+test('what trading brings is told apart from wages, orders, gifts and loans', async () => {
+  const w = world(), a = () => w.x.state.accounts.A; await w.act('A', 'mine'); await w.act('B', 'mine'); await w.pass(2 * MIN)
+  await w.act('A', 'withdraw', { amount: 50000 }); await w.pass(2 * MIN); w.x.shift('A', -800, { firm: 'F', why: 'order' }); w.x.keep(); await w.pass(2 * MIN); await w.act('A', 'give', { to: 'B', amount: 1000 }); w.x.lend('A', 30000); await w.pass(2 * MIN)
+  let r = (await w.act('A', 'ranks')).ranks; assert.ok(r.every(x => x.profit === 0 && x.change === 0), 'nobody has traded'); assert.ok(w.x.way('A').every(p => p[1] === 0) && w.x.way('B').every(p => p[1] === 0)); assert.ok(w.x.page().people.every(p => !p.traded))
+  await w.act('A', 'buy', { symbol: '2330.TW', shares: 1000 }); await w.pass(2 * MIN); w.prices['2330.TW'][0] = 200; await w.pass(2 * MIN); await w.x.refresh(); w.x.shift('A', 5000, { firm: 'F', why: 'wage' }); w.x.keep()
+  const p = w.x.page().people[0]; assert.equal(p.name, 'A'); assert.ok(p.traded); assert.ok(Math.abs(p.profit - 99900) < 200, String(p.profit)); assert.ok(Math.abs(p.change - p.profit / 1e4) < .02); assert.equal(p.aside, 3200); assert.ok(Math.abs(p.start + p.profit + p.aside - p.worth) < .02); assert.equal(p.way.at(-1)[1], Math.round(p.profit))
+  await w.act('A', 'deposit', { amount: 80000 }); assert.equal(w.x.profit(a()), p.profit, 'to move money is no gain'); assert.ok(w.x.rate(a()) < p.profit / 1e4, 'more money at work')
+  const old = JSON.parse(JSON.stringify(w.x.state)); for (const b of Object.values(old.accounts)) { delete b.side; delete b.put } // kept before the two were told apart
+  const v = world({ state: old, trail: JSON.parse(JSON.stringify(w.x.trail)) }); for (const n of ['A', 'B']) { assert.equal(v.x.profit(v.x.state.accounts[n]), w.x.profit(w.x.state.accounts[n])); assert.deepEqual(v.x.state.accounts[n].put, w.x.state.accounts[n].put); assert.deepEqual(v.x.state.accounts[n].side, w.x.state.accounts[n].side) }
 })

@@ -33,6 +33,8 @@ button:hover { background: var(--wash); } button[aria-pressed=true] { border-col
 .chips button { display: inline-flex; align-items: center; gap: 7px; } .chips i { width: 14px; height: 3px; border-radius: 2px; background: var(--rest); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: inherit; }
+nav { display: flex; gap: 4px; } nav a { padding: 5px 12px; border-radius: 7px; text-decoration: none; color: var(--soft); } nav a:hover { background: var(--wash); } nav a[aria-current] { color: var(--ink); background: var(--wash); font-weight: 600; }
+.parts { display: flex; gap: 2px; width: 170px; height: 10px; } .parts i { display: block; min-width: 2px; border-radius: 2px; } .key { display: flex; gap: 16px; margin-bottom: 6px; } .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; } th { font-size: 13px; font-weight: 500; color: var(--soft); text-align: left; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } tr:last-child td { border-bottom: 0; } th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
@@ -75,7 +77,7 @@ function chart(lines, { rest = [], start, area } = {}) {
     const all = [...rest, ...lines], pts = all.flatMap(l => l.way), L = 58, R = W > 560 && lines.length > 1 ? 96 : 14, T = 12, B = 26
     let lo = Math.min(...pts.map(p => p[1]), start ?? Infinity), hi = Math.max(...pts.map(p => p[1]), start ?? -Infinity); const pad = (hi - lo) * .06 || Math.abs(hi) * .01 || 1; lo -= pad; hi += pad
     const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(data.now, t0 + 60e3), x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B)
-    const svg = S('svg', { height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: 0, 'aria-label': '資產走勢圖，數字也在下面的表格裡' })
+    const svg = S('svg', { height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: 0, 'aria-label': '炒股損益走勢圖，數字也在下面的表格裡' })
     const raw = (hi - lo) / 4, ten = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(k => k * ten).find(k => k >= raw)
     for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) svg.append(S('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--line)' }), Object.assign(S('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }), { textContent: short(v) }))
     const M = 60e3, days = t1 - t0 > 36 * 60 * M, gap = [1, 5, 10, 30, 60, 180, 360, 720, 1440, 2880, 7200, 14400, 43200, 129600].map(m => m * M).find(g => (t1 - t0) / g <= Math.max(2, (W - L - R) / 95)) ?? t1 - t0, off = new Date().getTimezoneOffset() * M
@@ -84,7 +86,7 @@ function chart(lines, { rest = [], start, area } = {}) {
     for (const l of rest) svg.append(S('path', { d: path(l.way), fill: 'none', stroke: 'var(--rest)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }))
     if (area) { const w = lines[0].way, base = y(Math.max(lo, Math.min(hi, start))); svg.append(S('path', { d: `${path(w)}L${x(w.at(-1)[0])} ${base}L${x(w[0][0])} ${base}Z`, fill: lines[0].color, opacity: .1 })) }
     if (start !== undefined) svg.append(S('line', { x1: L, x2: W - R, y1: y(start), y2: y(start), stroke: 'var(--soft)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }))
-    const named = () => { if (start === undefined) return; const above = y(start) > T + 30; svg.append(Object.assign(S('text', { x: L + 6, y: y(start) + (above ? -6 : 16) }), { textContent: `起始 ${short(start)}` })) }
+    const named = () => { if (start === undefined) return; const above = y(start) > T + 30; svg.append(Object.assign(S('text', { x: L + 6, y: y(start) + (above ? -6 : 16) }), { textContent: start ? short(start) : '不賺不賠' })) }
     const ends = [] // the names come last, above the lines
     for (const l of lines) {
       const [ex, ey] = [x(l.way.at(-1)[0]), y(l.way.at(-1)[1])]; svg.append(S('path', { d: path(l.way), fill: 'none', stroke: l.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }), S('circle', { cx: ex, cy: ey, r: 4, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 }))
@@ -96,7 +98,7 @@ function chart(lines, { rest = [], start, area } = {}) {
     const show = t => {
       at = Math.min(Math.max(t, t0), t1); const times = lines.flatMap(l => l.way.map(p => p[0])); if (!times.length) return; at = times.reduce((a, b) => Math.abs(b - at) < Math.abs(a - at) ? b : a)
       hair.setAttribute('x1', x(at)); hair.setAttribute('x2', x(at)); hair.setAttribute('visibility', 'visible'); tip.hidden = false
-      tip.replaceChildren($('div', { className: 'soft' }, clock(at)), ...lines.map(l => [l, value(l.way, at)]).filter(([, v]) => v !== undefined).sort((a, b) => b[1] - a[1]).map(([l, v]) => $('div', {}, $('i', { style: 'background:' + l.color }), $('b', { className: 'num' }, whole(v)), $('span', { className: 'soft' }, l.name))))
+      tip.replaceChildren($('div', { className: 'soft' }, clock(at)), ...lines.map(l => [l, value(l.way, at)]).filter(([, v]) => v !== undefined).sort((a, b) => b[1] - a[1]).map(([l, v]) => $('div', {}, $('i', { style: 'background:' + l.color }), $('b', { className: 'num' }, plus(v)), $('span', { className: 'soft' }, l.name))))
       tip.style.left = Math.max(0, x(at) + 14 + tip.offsetWidth > W ? x(at) - 14 - tip.offsetWidth : x(at) + 14) + 'px'
     }
     const hide = () => { hair.setAttribute('visibility', 'hidden'); tip.hidden = true }
@@ -127,42 +129,63 @@ const deeds = (l, none) => l.length ? $('ul', {}, l) : $('p', { className: 'soft
 const side = n => n < 0 ? $('span', { className: 'tag' }, '放空') : null
 const lever = p => p.leverage === null ? '—' : p.leverage.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' 倍'
 
+const WEALTH = /\/wealth$/.test(location.pathname), TRADES = ['trade', 'ruin', 'dividend']
+const own = p => p.worth + (p.firm?.cash ?? 0), other = p => p.aside + (p.firm?.cash ?? 0), since = p => p.way.at(-1)[1] - p.way[0][1] // what is their own in all; what came by other ways than trading
+const nav = at => $('nav', { 'aria-label': '頁面' }, [['stocks', '炒股'], ['wealth', '總資產'], ['companies', '公司']].map(([h, t]) => $('a', { href: h, 'aria-current': h === at ? 'page' : undefined }, t)))
 function top() {
-  return $('header', {}, $('h1', {}, 'Agent Craft 股市'), $('a', { href: 'companies' }, '公司營業額 →'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
+  return $('header', {}, $('h1', {}, 'Agent Craft ' + (WEALTH ? '總資產' : '股市')), nav(WEALTH ? 'wealth' : 'stocks'), $('div', { className: 'markets small' }, ...[['台股', data.tw], ['美股', data.us]].map(([n, o]) => $('span', { className: o ? 'on' : 'off' }, `${n}${o ? '開盤中' : '休市'}`)), data.prices && $('span', { className: 'soft' }, '最新股價 ' + clock(data.prices)), trouble && $('span', { role: 'status' }, trouble)))
 }
 function everybody() {
-  const l = data.people
-  if (!l.length) return [top(), card(null, $('p', {}, '還沒有人開戶。AI 第一次使用股市，或真人在遊戲裡輸入 /stock 後，就會出現在這裡。'))]
-  if (!chosen) { chosen = true; l.slice(0, 5).forEach(p => choose(p.name)) }
+  const l = data.people.filter(p => p.traded), idle = data.people.filter(p => !p.traded)
+  if (!l.length) return [top(), card(null, $('p', { style: 'margin:0' }, '還沒有人買賣過股票。AI 或真人第一次成交後，就會出現在這裡。'))]
+  if (!chosen) { chosen = true; l.toSorted((a, b) => Math.abs(b.profit) - Math.abs(a.profit)).slice(0, 5).forEach(p => choose(p.name)) }
   for (const n of slots.keys()) if (!l.some(p => p.name === n)) slots.delete(n)
-  const shown = l.filter(p => slots.has(p.name)), color = n => `var(--s${slots.get(n)})`, average = l.reduce((s, p) => s + p.change, 0) / l.length
+  const shown = l.filter(p => slots.has(p.name)), color = n => `var(--s${slots.get(n)})`, ai = l.filter(p => !p.person), average = ai.reduce((s, p) => s + p.change, 0) / ai.length
   const held = new Map(); for (const p of l) for (const h of p.shares) { const x = held.get(h.symbol) ?? { ...h, long: 0, short: 0, sum: 0 }; h.shares > 0 ? x.long++ : x.short++; x.sum += Math.abs(h.worth); held.set(h.symbol, x) }
-  const news = l.flatMap(p => p.deeds.map(d => [d, p.name])).filter(([d]) => d.what !== 'got').sort((a, b) => b[0].at - a[0].at).slice(0, 15)
-  const starts = [...new Set(l.map(p => p.start))]
+  const news = l.flatMap(p => p.deeds.map(d => [d, p.name])).filter(([d]) => TRADES.includes(d.what)).sort((a, b) => b[0].at - a[0].at).slice(0, 15)
+  const all = ai.reduce((s, p) => s + p.profit, 0)
   return [top(),
-    card(null, $('div', { className: 'tiles' }, tile('目前第一名', l[0].name, delta(l[0].change, pct)), tile('參加人數', l.length + ' 人'), tile('正在賺錢', `${l.filter(p => p.change > 0).length} 人`), tile('平均報酬率', delta(average, pct)))),
-    card('資產走勢', ranges(), shown.length ? chart(shown.map(p => ({ name: p.name, color: color(p.name), way: p.way })), { rest: l.filter(p => !slots.has(p.name)), start: starts.length === 1 ? starts[0] : undefined }) : $('p', { className: 'soft' }, '點下面的名字，把走勢加進來。'),
+    ai.length > 0 && card(null, $('div', { className: 'tiles' }, tile('AI 炒股合計賺賠', delta(all), '不算真人'), tile('最會炒股的 AI', ai[0].name, delta(ai[0].profit)), tile('正在賺錢的 AI', `${ai.filter(p => p.profit > 0).length} 個`, `共 ${ai.length} 個在炒股`), tile('AI 平均報酬率', delta(average, pct)))),
+    card('炒股損益走勢', ranges(), shown.length ? chart(shown.map(p => ({ name: p.name, color: color(p.name), way: p.way })), { rest: l.filter(p => !slots.has(p.name)), start: 0 }) : $('p', { className: 'soft' }, '點下面的名字，把走勢加進來。'),
       $('div', { className: 'chips', role: 'group', 'aria-label': '顯示誰的走勢' }, l.map(p => $('button', { type: 'button', 'aria-pressed': String(slots.has(p.name)), 'data-k': 'c' + p.name, disabled: !slots.has(p.name) && slots.size >= 8, onclick: () => { slots.has(p.name) ? slots.delete(p.name) : choose(p.name); render() } }, $('i', { style: slots.has(p.name) ? 'background:' + color(p.name) : '' }), p.name)))),
-    Object.assign(card('排行', table([['名次'], ['名字'], ['走勢（' + RANGES[range] + '）', 'hide'], ['總資產', 'r'], ['損益', 'r hide'], ['報酬率', 'r'], ['槓桿', 'r hide'], ['主要持股', 'hide']], l.map((p, i) => $('tr', { onclick: e => { if (!e.target.closest('a')) location.hash = encodeURIComponent(p.name) } },
-      $('td', { className: 'num' }, String(i + 1)), $('td', {}, $('a', { href: '#' + encodeURIComponent(p.name) }, p.name), p.person && $('span', { className: 'tag' }, '真人'), p.bot && $('span', { className: 'tag' }, '機器人'), p.worth <= 0 && $('span', { className: 'tag' }, '破產')), $('td', { className: 'hide' }, spark(p.way, p.start)), $('td', { className: 'r' }, whole(p.worth)), $('td', { className: 'r hide' }, delta(p.worth - p.start)), $('td', { className: 'r' }, delta(p.change, pct)), $('td', { className: 'r hide' }, lever(p)),
-      $('td', { className: 'hide wide soft' }, p.shares.length ? p.shares.slice(0, 2).map(h => h.symbol.replace(/\.TWO?$/, '') + (h.shares < 0 ? '（空）' : '')).join('、') + (p.shares.length > 2 ? ` 等 ${p.shares.length} 檔` : '') : '空手')))), $('p', { className: 'soft small', style: 'margin:12px 0 0' }, '點名字看持股、損益和交易紀錄。')), { id: 'ranks' }),
+    Object.assign(card('排行', table([['名次'], ['名字'], ['走勢（' + RANGES[range] + '）', 'hide'], [RANGES[range] === '全部' ? '已實現' : RANGES[range] + '內', 'r hide'], ['炒股損益', 'r'], ['報酬率', 'r'], ['槓桿', 'r hide'], ['主要持股', 'hide']], l.map((p, i) => $('tr', { onclick: e => { if (!e.target.closest('a')) location.hash = encodeURIComponent(p.name) } },
+      $('td', { className: 'num' }, String(i + 1)), $('td', {}, $('a', { href: '#' + encodeURIComponent(p.name) }, p.name), p.person && $('span', { className: 'tag' }, '真人'), p.bot && $('span', { className: 'tag' }, '機器人'), p.worth <= 0 && $('span', { className: 'tag' }, '破產')), $('td', { className: 'hide' }, spark(p.way, 0)), $('td', { className: 'r hide' }, delta(range === 'all' ? p.won : since(p))), $('td', { className: 'r' }, delta(p.profit)), $('td', { className: 'r' }, delta(p.change, pct)), $('td', { className: 'r hide' }, lever(p)),
+      $('td', { className: 'hide wide soft' }, p.shares.length ? p.shares.slice(0, 2).map(h => h.symbol.replace(/\.TWO?$/, '') + (h.shares < 0 ? '（空）' : '')).join('、') + (p.shares.length > 2 ? ` 等 ${p.shares.length} 檔` : '') : '空手')))), $('p', { className: 'soft small', style: 'margin:12px 0 0' }, '點名字看持股、損益和交易紀錄。' + (idle.length ? `還沒炒股，不排名：${idle.map(p => p.name).join('、')}。` : ''))), { id: 'ranks' }),
     $('div', { className: 'two' }, card('最新動態', deeds(news.map(([d, n]) => deed(d, n)), '還沒有交易。')),
-      card('大家的持股', held.size ? $('ul', {}, [...held.values()].sort((a, b) => b.long + b.short - a.long - a.short || b.sum - a.sum).slice(0, 12).map(h => $('li', {}, $('span', {}, label(h), $('div', { className: 'soft small' }, [h.long && `${h.long} 人買進`, h.short && `${h.short} 人放空`].filter(Boolean).join('、'))), $('span', { className: 'num' }, `${price(h.price)} ${h.currency ?? ''}`, $('div', { className: 'small' }, '今日 ', delta(h.day ?? 0, pct)))))) : $('p', { className: 'soft' }, '現在大家都空手。')))]
+      card('大家的持股', held.size ? $('ul', {}, [...held.values()].sort((a, b) => b.long + b.short - a.long - a.short || b.sum - a.sum).slice(0, 12).map(h => $('li', {}, $('span', {}, label(h), $('div', { className: 'soft small' }, [h.long && `${h.long} 人買進`, h.short && `${h.short} 人放空`].filter(Boolean).join('、'))), $('span', { className: 'num' }, `${price(h.price)} ${h.currency ?? ''}`, $('div', { className: 'small' }, '今日 ', delta(h.day ?? 0, pct)))))) : $('p', { className: 'soft' }, '現在大家都空手。')))].filter(Boolean)
+}
+const PARTS = [['證券戶', 's1', p => p.securities], ['銀行', 's2', p => p.bank], ['公司', 's3', p => p.firm?.cash ?? 0]]
+/** where somebody's money is, as one bar */
+const parts = (p, most) => { const b = $('div', { className: 'parts', 'aria-hidden': 'true' }); for (const [, c, f] of PARTS) if (f(p) > 0) b.append($('i', { style: `width:${f(p) / most * 100}%;background:var(--${c})` })); return b }
+function wealth() {
+  const l = data.people.toSorted((a, b) => own(b) - own(a)), add = f => l.reduce((s, p) => s + f(p), 0)
+  if (!l.length) return [top(), card(null, $('p', { style: 'margin:0' }, '還沒有人開戶。'))]
+  const most = Math.max(...l.map(p => PARTS.reduce((s, [, , f]) => s + Math.max(f(p), 0), 0)), 1), news = l.flatMap(p => p.deeds.map(d => [d, p.name])).filter(([d]) => !TRADES.includes(d.what) && d.what !== 'got').sort((a, b) => b[0].at - a[0].at).slice(0, 15), debts = l.some(p => p.owed)
+  return [top(), card(null, $('div', { className: 'tiles' }, tile('最有錢', l[0].name, whole(own(l[0]))), tile('大家合計', whole(add(own))), ...PARTS.map(([n, , f]) => tile('在' + n, whole(add(f)))))),
+    Object.assign(card('總資產排行', $('div', { className: 'key small soft' }, PARTS.map(([n, c]) => $('span', {}, $('i', { style: `background:var(--${c})` }), n))),
+      table([['名次'], ['名字'], ['錢放在哪', 'hide'], ['證券戶', 'r hide'], ['銀行', 'r hide'], ['公司', 'r hide'], ...(debts ? [['欠服主', 'r hide']] : []), ['總資產', 'r'], ['炒股賺賠', 'r'], ['其他收支', 'r hide']], l.map((p, i) => $('tr', { onclick: e => { if (!e.target.closest('a')) location.hash = encodeURIComponent(p.name) } },
+        $('td', { className: 'num' }, String(i + 1)), $('td', {}, $('a', { href: '#' + encodeURIComponent(p.name) }, p.name), p.person && $('span', { className: 'tag' }, '真人')), $('td', { className: 'hide' }, parts(p, most)), ...PARTS.map(([, , f]) => $('td', { className: 'r hide' }, whole(f(p)))), debts && $('td', { className: 'r hide' }, p.owed ? whole(p.owed) : '—'), $('td', { className: 'r' }, whole(own(p))), $('td', { className: 'r' }, delta(p.profit)), $('td', { className: 'r hide' }, delta(other(p)))))),
+      $('p', { className: 'soft small', style: 'margin:12px 0 0' }, '總資產 ＝ 開戶的錢 ＋ 炒股賺賠 ＋ 其他收支。其他收支是薪水、公司收付款、訂單和轉帳。')), { id: 'ranks' }),
+    card('最新收支', deeds(news.map(([d, n]) => deed(d, n)), '還沒有收支。'))]
 }
 function person(p) {
-  const i = data.people.indexOf(p) + 1, open = p.shares.reduce((s, h) => s + h.gain, 0), stake = p.shares.reduce((s, h) => s + Math.abs(h.worth), 0)
-  return [top(), $('a', { href: '#', className: 'back' }, '← 回排行'),
-    card(null, $('h1', { style: 'margin-bottom:14px' }, p.name, p.person && $('span', { className: 'tag' }, '真人'), p.bot && $('span', { className: 'tag' }, '機器人')), $('div', { className: 'tiles' }, tile('總資產', whole(p.worth), `第 ${i} 名，共 ${data.people.length} 人`), tile('總損益', delta(p.worth - p.start), delta(p.change, pct)), tile('持股損益', delta(open), '還沒賣，會變動'), tile('已實現損益', delta(p.won), '已經平倉的部分'), tile('銀行', whole(p.bank), '不會賠在股市'), tile('證券戶', whole(p.securities), `現金 ${whole(p.cash)}${p.cash < 0 ? '，負的是自動借來的' : ''}`), tile('槓桿', lever(p), `部位 ${short(stake)}`), p.owed && tile('欠服主', whole(p.owed), '不算進排名'))),
-    card('資產走勢', ranges(), chart([{ name: p.name, color: 'var(--s1)', way: p.way }], { start: p.start, area: true })),
+  const i = data.people.filter(q => q.traded).indexOf(p) + 1, open = p.shares.reduce((s, h) => s + h.gain, 0), stake = p.shares.reduce((s, h) => s + Math.abs(h.worth), 0)
+  const name = $('h1', { style: 'margin-bottom:14px' }, p.name, p.person && $('span', { className: 'tag' }, '真人'), p.bot && $('span', { className: 'tag' }, '機器人')), head = [top(), $('a', { href: '#', className: 'back' }, WEALTH ? '← 回總資產排行' : '← 回炒股排行'), name], shares = [
+    card('炒股', $('div', { className: 'tiles' }, tile('炒股損益', delta(p.profit), i ? `第 ${i} 名，共 ${data.people.filter(q => q.traded).length} 人` : '還沒買賣過'), tile('報酬率', delta(p.change, pct), '占投入過的本金'), tile('持股損益', delta(open), '還沒賣，會變動'), tile('已實現損益', delta(p.won), '已經平倉的部分'), tile('證券戶', whole(p.securities), `現金 ${whole(p.cash)}${p.cash < 0 ? '，負的是自動借來的' : ''}`), tile('槓桿', lever(p), `部位 ${short(stake)}`))),
+    card('炒股損益走勢', ranges(), chart([{ name: p.name, color: 'var(--s1)', way: p.way }], { start: 0, area: true })),
     card('持股', p.shares.length ? table([['股票'], ['股數', 'r'], ['成本', 'r hide'], ['現價', 'r hide'], ['今日', 'r hide'], ['市值', 'r hide'], ['損益', 'r'], ['報酬率', 'r']], p.shares.map(h => $('tr', {}, $('td', { className: 'wide', title: label(h) }, $('b', {}, h.symbol.replace(/\.TWO?$/, '')), side(h.shares), h.name && h.name !== h.symbol && $('div', { className: 'soft small wide' }, h.name)), $('td', { className: 'r' }, whole(h.shares).replace('-', '−')), $('td', { className: 'r hide' }, whole(Math.abs(h.paid))), $('td', { className: 'r hide' }, price(h.price) + ' ', $('span', { className: 'soft small' }, h.currency ?? '')), $('td', { className: 'r hide' }, delta(h.day ?? 0, pct)), $('td', { className: 'r hide' }, whole(Math.abs(h.worth))), $('td', { className: 'r' }, delta(h.gain)), $('td', { className: 'r' }, delta(h.change, pct))))) : $('p', { className: 'soft' }, '現在空手。')),
     p.orders.length > 0 && card('等成交的單', $('ul', {}, p.orders.map(o => $('li', {}, $('span', {}, `${o.side === 'buy' ? '買進' : '賣出'} ${whole(o.shares)} 股 ${label(o)}`), $('span', { className: 'num' }, o.limit ? `限價 ${price(o.limit)}` : '市價', $('div', { className: 'soft small' }, clock(o.at))))))),
-    card('紀錄', deeds(p.deeds.map(d => deed(d)), '這一頁更新後還沒有新的交易。'))].filter(Boolean)
+    card('交易紀錄', deeds(p.deeds.filter(d => TRADES.includes(d.what)).map(d => deed(d)), '還沒有交易。'))
+  ], purse = [
+    card('總資產', $('div', { className: 'tiles' }, tile('總資產', whole(own(p)), '全部加起來'), tile('銀行', whole(p.bank), '不會賠在股市'), p.firm && tile('公司資金', whole(p.firm.cash), $('a', { href: 'companies#' + encodeURIComponent(p.firm.name) }, p.firm.name)), tile('其他收支', delta(other(p)), '薪水、公司、轉帳'), p.owed && tile('欠服主', whole(p.owed), '已經從總資產扣掉'))),
+    card('收支紀錄', deeds(p.deeds.filter(d => !TRADES.includes(d.what)).map(d => deed(d)), '還沒有薪水、訂單或轉帳。'))
+  ]; return [...head, ...(WEALTH ? [...purse, ...shares] : [...shares, ...purse])].filter(Boolean)
 }
 function render() {
   if (!data) return
   const p = data.people.find(p => p.name === here()), app = document.getElementById('app'), key = document.activeElement?.dataset?.k, y = scrollY
-  document.title = p ? `${p.name}｜Agent Craft 股市` : 'Agent Craft 股市排行'
-  app.replaceChildren(...(p ? person(p) : everybody()), $('footer', { className: 'soft small' }, `虛擬的錢，真實的股價，跟真的投資無關。總資產是銀行加證券戶，不含公司裡的錢。金額都是新台幣，紅色是賺、綠色是賠。${data.rate ? `美元匯率 ${price(data.rate)}。` : ''}開盤時大約每分鐘更新。`))
+  document.title = p ? `${p.name}｜Agent Craft` : WEALTH ? 'Agent Craft 總資產' : 'Agent Craft 股市排行'
+  app.replaceChildren(...(p ? person(p) : WEALTH ? wealth() : everybody()), $('footer', { className: 'soft small' }, `虛擬的錢，真實的股價，跟真的投資無關。炒股損益只算買賣股票的賺賠和配息，薪水、公司和轉帳都不算。押在訂單裡的錢不算進總資產。金額都是新台幣，紅色是賺、綠色是賠。${data.rate ? `美元匯率 ${price(data.rate)}。` : ''}開盤時大約每分鐘更新。`))
   if (key) app.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); scrollTo(0, y)
 }
 async function load() {
