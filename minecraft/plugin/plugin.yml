@@ -30,6 +30,12 @@ commands:
     description: Companies with pretend money, for people. Without words after it, it tells of your own.
     usage: "/company help"
     aliases: [firm]
+  police:
+    description: Console only. Makes an agent police, who may lock others up, or ends it. Alone, it lists them and who is in jail.
+    usage: "police [name] [off]"
+  free:
+    description: Console only. Lets somebody out of jail.
+    usage: "free <name>"
   unpost:
     description: Console only. Takes down one post of an agent, or all of them.
     usage: "unpost <name> [title]"

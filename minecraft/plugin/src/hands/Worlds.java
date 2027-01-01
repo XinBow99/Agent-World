@@ -108,7 +108,12 @@ final class Worlds implements Listener, TabExecutor {
   }
   private static Location start(World w) { Location l = w.getSpawnLocation().toCenterLocation(); l.setY(Math.floor(l.getY())); return l; }
   /** there, or where there is room for a body: something may have been built in the meantime */
-  private static Location stand(Player p, Location l) { l.getChunk(); if (Hands.fits(p, l)) return l; Location r = Hands.room(p, l, null); if (r != null) return r; r = l.clone(); r.setY(l.getWorld().getHighestBlockYAt(l) + 1); return r; }
+  static Location stand(Player p, Location l) { l.getChunk(); if (Hands.fits(p, l)) return l; Location r = Hands.room(p, l, null); if (r != null) return r; r = l.clone(); r.setY(l.getWorld().getHighestBlockYAt(l) + 1); return r; }
+  /** by force, into either world: nobody asks whether they may leave */
+  boolean carry(Player p, Location to) {
+    String was = at(p), is = of(to.getWorld()); to.getChunk(); p.closeInventory(); if (p.isSleeping()) p.wakeup(false); p.leaveVehicle(); p.eject(); p.releaseLeftShoulderEntity(); p.releaseRightShoulderEntity();
+    Location from = p.getLocation(); if (!p.teleport(to)) return false; p.setFallDistance(0); if (second != null && !was.equals(is)) swap(p, is, from); return true;
+  }
   void go(Player p, String to, CompletableFuture<JsonObject> f) {
     if (second == null) throw new Not("there is only this one world", "這裡只有一個世界"); String was = at(p);
     if (to == null) { JsonObject o = new JsonObject(); o.addProperty("where", room(p)); JsonArray a = new JsonArray(); a.add(MAIN); a.add(CREATIVE); o.add("worlds", a); f.complete(o); return; }

@@ -77,6 +77,7 @@ public final class Hands extends JavaPlugin implements Listener {
       stage = board.stage = new Stage(this, build, getDataFolder().toPath().resolve("event.json"), this::agent); getCommand("event").setExecutor(stage); getServer().getPluginManager().registerEvents(stage, this);
       worlds = board.worlds = new Worlds(this, stage, this::agent); getCommand("go").setExecutor(worlds); market = new Market(this, this::agent); for (String c : List.of("stock", "company")) getCommand(c).setExecutor(market); getServer().getPluginManager().registerEvents(worlds, this);
       getServer().getPluginManager().registerEvents(new Gates(this, p -> maker(p) && !stage.is(p.getWorld())), this);
+      jail = new Jail(this, getDataFolder().toPath().resolve("jail.json"), worlds, stage, n -> agents.contains(n.toLowerCase(Locale.ROOT))); getServer().getPluginManager().registerEvents(jail, this); for (String c : List.of("police", "free")) getCommand(c).setExecutor(jail);
       placement = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
       placement.setAccessible(true);
       http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(Objects.requireNonNullElse(System.getenv("HANDS_PORT"), "25580"))), 0);
@@ -92,7 +93,7 @@ public final class Hands extends JavaPlugin implements Listener {
   @Override public void onDisable() { if (http != null) http.stop(0); if (pool != null) pool.shutdownNow(); }
 
   // ---- who may come in ----
-  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds; private Market market;
+  private People people; private Board board; private Build build; private Stage stage; private Worlds worlds; private Market market; private Jail jail;
   /** the list of servers shows how many are here, not who: names are what an impostor looks for */
   @EventHandler public void ping(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) { e.getListedPlayers().clear(); }
   @EventHandler public void login(AsyncPlayerPreLoginEvent e) {
@@ -155,16 +156,20 @@ public final class Hands extends JavaPlugin implements Listener {
   /** what an agent looks like, signed by Mojang; nothing given takes it off */
   private final Map<String, String[]> skins = new ConcurrentHashMap<>();
   private JsonObject skin(Player p, JsonObject q) throws java.io.IOException {
-    String n = p.getName().toLowerCase(Locale.ROOT), value = str(q, "value"); var profile = p.getPlayerProfile();
-    if (value == null) { skins.remove(n); profile.removeProperty("textures"); }
-    else { skins.put(n, new String[] { value, str(q, "signature") }); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", value, str(q, "signature"))); }
+    String value = str(q, "value"); dress(p, value == null ? null : new String[] { value, str(q, "signature") }); return new JsonObject();
+  }
+  /** gives what they wore before, or null */
+  String[] dress(Player p, String[] skin) throws java.io.IOException {
+    String n = p.getName().toLowerCase(Locale.ROOT); String[] was = skins.get(n); var profile = p.getPlayerProfile();
+    if (skin == null) { skins.remove(n); profile.removeProperty("textures"); }
+    else { skins.put(n, skin); profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", skin[0], skin[1])); }
     Path f = getDataFolder().toPath().resolve("skins.json"), t = f.resolveSibling("skins.json.tmp"); Files.writeString(t, new Gson().toJson(skins)); Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
     // setPlayerProfile would have the body born again, and its programs lose their footing: only the others need to see it anew
     List<Player> see = Bukkit.getOnlinePlayers().stream().<Player>map(o -> o).filter(o -> o != p && o.canSee(p)).toList();
     for (Player o : see) o.hidePlayer(this, p);
     nms(p).gameProfile = com.destroystokyo.paper.profile.CraftPlayerProfile.asAuthlibCopy(profile);
     for (Player o : see) o.showPlayer(this, p);
-    return new JsonObject();
+    return was;
   }
 
   // ---- http ----
@@ -210,7 +215,8 @@ public final class Hands extends JavaPlugin implements Listener {
       }
       if (op.equals("asked")) { market.asked(f); return; }
       if (op.equals("whisper")) { Player h = Bukkit.getPlayerExact(name); if (h != null) h.sendMessage(net.kyori.adventure.text.Component.text(str(q, "text"))); f.complete(new JsonObject()); return; } // to a person, from the service
-      Player p = who(name);
+      Player p = who(name); if (!op.equals("interrupt")) jail.check(p, op);
+      if (op.equals("police")) { f.complete(jail.act(p, q)); return; }
       if (op.equals("tp")) { tp(p, q, f); return; }
       if (op.equals("go")) { turn.merge(p.getUniqueId(), 1, Integer::sum); worlds.go(p, str(q, "to"), f); return; }
       if (op.equals("sky")) { f.complete(sky(p, q)); return; }
@@ -429,6 +435,7 @@ public final class Hands extends JavaPlugin implements Listener {
     o.addProperty("health", Math.round(p.getHealth() * 10) / 10.0); o.addProperty("food", p.getFoodLevel());
     if (worlds.second != null) o.addProperty("where", worlds.room(p)); o.addProperty("mode", p.getGameMode().name().toLowerCase(Locale.ROOT)); if (p.isFlying()) o.addProperty("flying", true);
     if (p.getRemainingAir() < p.getMaximumAir()) o.addProperty("air", Math.max(0, p.getRemainingAir() / 20));
+    Jail.Held cell = jail.held(p); if (cell != null) o.add("jail", jail.about(cell));
     String land = board.here(p); if (land != null) o.addProperty("land", land);
     o.addProperty("biome", l.getBlock().getBiome().getKey().getKey());
     o.addProperty("world", w.getEnvironment().name().toLowerCase(Locale.ROOT));

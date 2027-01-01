@@ -8,6 +8,7 @@ import { Body } from './body.mjs'
 import { hands } from './hands.mjs'
 import { film, photo, reel } from './camera.mjs'
 import * as skins from './skin.mjs'
+import { UNIFORM } from './uniform.mjs'
 import { Talk } from './talk.mjs'
 import { Calls, names, everyone } from './call.mjs'
 import { Exchange } from './stocks.mjs'
@@ -50,8 +51,8 @@ const ours = n => Object.values(keys).includes(n) || n === 'Camera'
 const IDLE = 10 * 60e3, LONGEST = 60 * 60e3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const HANDS = ['get', 'dig', 'place', 'use', 'hold', 'craft', 'put', 'take', 'eat', 'drop', 'attack',
-  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky', 'go']
-const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'stocks', 'company'] // these need no hands
+  'touch', 'open', 'menu', 'slot', 'pick', 'name', 'close', 'wear', 'unwear', 'write', 'readAt', 'book', 'drive', 'dismount', 'build', 'fill', 'copy', 'undo', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'sky', 'go', 'police']
+const LOOKS = ['sky', 'survey', 'blocks', 'board', 'post', 'unpost', 'event', 'stocks', 'company', 'police'] // these need no hands
 const BODY = ['walk', 'aim', 'keys', 'sneak', 'click', 'glide', 'fly', 'tp', 'land']
 
 function agent(name) {
@@ -66,6 +67,7 @@ function agent(name) {
       const l = lost(text, a) // an agent is told in its answer, a person in the chat, for their eyes only
       if (l.length) hands(who, 'whisper', { text: `【@】沒有叫「${l.join('、')}」的人。在線上的有：${Object.keys(a.body.bot?.players ?? {}).filter(n => n !== who).join('、')}` }).catch(() => {})
     }
+    a.body.onjail = text => ring(a, 'the jail', text) // also for who waits to be called
     a.body.onworld = () => { // where its coordinates mean nothing
       for (const t of talks.values()) if (t.ask(name, '').withdrawn) a.body.hear('(you left before your turn to speak came, so it was not said)')
       if (alive(a.run) && !['event', 'go'].includes(a.run.now?.op)) a.run.end({ error: 'you were taken to another world, so your program ended' })
@@ -156,11 +158,20 @@ async function skin(a, q) {
   return bare ? { black: `${bare} points of the body are not painted, so they are black` } : {}
 }
 
+/** what prisoners wear: signed once, and then known */
+async function uniform() {
+  const rgba = skins.paint(UNIFORM), id = skins.mark(rgba, false); if (!Object.hasOwn(signed, id)) { signed[id] = await skins.sign(rgba, false); save('skins.json', signed) }
+  return signed[id]
+}
 /** what went wrong in a program, by kind: a program that tries again and again looks busy from outside */
 const amiss = (run, why, n = 1) => { const k = why.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 140); if (run.failed.size < 50 || run.failed.has(k)) run.failed.set(k, (run.failed.get(k) ?? 0) + n) }
 async function one(a, op, q, run) {
   if (op === 'company') { if (!firms) throw new Error('there are no companies in this world'); return firms.act(a.name, q) }
   if (op === 'stocks') { if (!exchange) throw new Error('there is no exchange in this world'); if (q.how === 'bot') { const code = q.title ? shelf[q.by ?? a.name]?.[q.title] : q.code; if (q.title && code === undefined) throw new Error('no such program'); return bots.set(a.name, { ...q, code }) } return exchange.act(a.name, q) }
+  if (op === 'police' && q.how) { // they are locked up all the same if their clothes cannot be had
+    q = { ...q, name: Object.values(keys).find(k => k.toLowerCase() === String(q.name ?? '').toLowerCase()) ?? q.name }; delete q.uniform
+    if (q.how === 'arrest') q.uniform = await uniform().catch(e => { console.error('uniform:', e.message) })
+  }
   if (HANDS.includes(op) || op === 'info' || op === 'scan') { // a program is one step for undo, and so is a single act
     const work = () => hands(a.name, op, { ...q, tag: alive(run) ? 'p' + run.began : 'a' + Date.now() })
     let r

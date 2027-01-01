@@ -155,6 +155,11 @@ const PRELUDE = `(() => {
       drop: (id, text) => c('company', { how: 'drop', id, text }),
       close: () => c('company', { how: 'close' }),
     }),
+    police: Object.assign(() => c('police'), {
+      arrest: (name, minutes, why) => c('police', { how: 'arrest', name, minutes, why }),
+      release: (name, why) => c('police', { how: 'release', name, why }),
+      cells: at => c('police', { how: 'cells', at }),
+    }),
     drive: (x, z) => c('drive', { x, z }),
     dismount: () => c('dismount'),
     open: (x, y, z) => c('open', y === undefined ? { id: x } : { x, y, z }),

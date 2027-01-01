@@ -25,6 +25,7 @@ export class Body {
     const hurt = /^\(you are hurt by (.+?); health/.exec(s)
     if (s.startsWith('(your head is under water')) this.onthreat?.({ why: 'air' })
     if (hurt) this.onthreat?.({ why: 'hurt', what: hurt[1] })
+    if (/^\(you are (in jail for |free again: )/.test(s)) this.onjail?.(s.slice(1, -1))
     if (m) this.onthreat?.({ why: 'said', name: m[1], said: m[2] })
     if (m || s[0] === '(') for (const f of this.ears) f() // a voice, or something that happens to the body
   }
