@@ -207,15 +207,23 @@ final class Fate {
       t += 22; m.setFreezeTicks(t < most - 1 ? t : left / 40 % 15 == 0 ? most + 21 : most - 1);
     }
   }
-  /** a fire near enough to feel, with nothing solid between */
+  /** a fire near enough to feel, with no more than one block of stone between */
   private static boolean warm(LivingEntity p, int far) {
     Location e = p.getEyeLocation(); Block b = e.getBlock();
     for (int x = -far; x <= far; x++) for (int y = -3; y <= 2; y++) for (int z = -far; z <= far; z++) {
       Block f = b.getRelative(x, y, z); if (!FIRES.contains(f.getType()) || f.getBlockData() instanceof Lightable s && !s.isLit()) continue;
       Vector to = f.getLocation().add(.5, .5, .5).toVector().subtract(e.toVector()); RayTraceResult r = p.getWorld().rayTraceBlocks(e, to, to.length(), FluidCollisionMode.ALWAYS, true);
-      if (r == null || f.equals(r.getHitBlock())) return true;
+      if (r == null || f.equals(r.getHitBlock()) || near(f, e, to)) return true;
     }
     return false;
+  }
+  /** a hearth is often set in stone: what is one block thick lets the heat of a fire through, also at a slant; a wall of two or water does not */
+  private static boolean near(Block fire, Location e, Vector to) {
+    double far = to.length(), stone = 0; Location at = e.clone(); Vector step = to.clone().multiply(.1 / far);
+    for (double d = 0; d < far; d += .1, at.add(step)) {
+      Block b = at.getBlock(); if (b.equals(fire)) return true; if (b.isLiquid() || !b.isPassable() && (stone += .1) > 1.75) return false;
+    }
+    return true;
   }
   private void whiten(int x, int z) {
     if (!w.isChunkLoaded(x >> 4, z >> 4) || white.size() > 6000) return;
